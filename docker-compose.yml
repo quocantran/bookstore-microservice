@@ -1,0 +1,226 @@
+services:
+  # MySQL Database
+  mysql:
+    image: mysql:8.0
+    container_name: bookstore-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_USER: bookstore_user
+      MYSQL_PASSWORD: root
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./create_databases.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Customer Service - Port 8001
+  customer-service:
+    build: ./customer-service
+    container_name: customer-service
+    ports:
+      - "8001:8000"
+    environment:
+      - DB_NAME=bookstore_customer
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - CART_SERVICE_URL=http://cart-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Staff Service - Port 8002
+  staff-service:
+    build: ./staff-service
+    container_name: staff-service
+    ports:
+      - "8002:8000"
+    environment:
+      - DB_NAME=bookstore_staff
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Book Service - Port 8004
+  book-service:
+    build: ./book-service
+    container_name: book-service
+    ports:
+      - "8004:8000"
+    environment:
+      - DB_NAME=bookstore_book
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Catalog Service - Port 8005
+  catalog-service:
+    build: ./catalog-service
+    container_name: catalog-service
+    ports:
+      - "8005:8000"
+    environment:
+      - DB_NAME=bookstore_catalog
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8000
+      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Cart Service - Port 8006
+  cart-service:
+    build: ./cart-service
+    container_name: cart-service
+    ports:
+      - "8006:8000"
+    environment:
+      - DB_NAME=bookstore_cart
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8000
+      - CUSTOMER_SERVICE_URL=http://customer-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Order Service - Port 8007
+  order-service:
+    build: ./order-service
+    container_name: order-service
+    ports:
+      - "8007:8000"
+    environment:
+      - DB_NAME=bookstore_order
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - CART_SERVICE_URL=http://cart-service:8000
+      - PAY_SERVICE_URL=http://pay-service:8000
+      - SHIP_SERVICE_URL=http://ship-service:8000
+      - BOOK_SERVICE_URL=http://book-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Pay Service - Port 8008
+  pay-service:
+    build: ./pay-service
+    container_name: pay-service
+    ports:
+      - "8008:8000"
+    environment:
+      - DB_NAME=bookstore_pay
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Ship Service - Port 8009
+  ship-service:
+    build: ./ship-service
+    container_name: ship-service
+    ports:
+      - "8009:8000"
+    environment:
+      - DB_NAME=bookstore_ship
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Comment Rate Service - Port 8010
+  comment-rate-service:
+    build: ./comment-rate-service
+    container_name: comment-rate-service
+    ports:
+      - "8010:8000"
+    environment:
+      - DB_NAME=bookstore_comment_rate
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8000
+      - CUSTOMER_SERVICE_URL=http://customer-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # Recommender Service - Port 8011
+  recommender-service:
+    build: ./recommender-service
+    container_name: recommender-service
+    ports:
+      - "8011:8000"
+    environment:
+      - DB_NAME=bookstore_recommender
+      - DB_USER=root
+      - DB_PASSWORD=root
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - BOOK_SERVICE_URL=http://book-service:8000
+      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
+      - ORDER_SERVICE_URL=http://order-service:8000
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  # API Gateway - Port 8000
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "8000:8000"
+    environment:
+      - CUSTOMER_SERVICE_URL=http://customer-service:8000
+      - STAFF_SERVICE_URL=http://staff-service:8000
+      - BOOK_SERVICE_URL=http://book-service:8000
+      - CATALOG_SERVICE_URL=http://catalog-service:8000
+      - CART_SERVICE_URL=http://cart-service:8000
+      - ORDER_SERVICE_URL=http://order-service:8000
+      - PAY_SERVICE_URL=http://pay-service:8000
+      - SHIP_SERVICE_URL=http://ship-service:8000
+      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
+      - RECOMMENDER_SERVICE_URL=http://recommender-service:8000
+    depends_on:
+      - customer-service
+      - staff-service
+      - book-service
+      - catalog-service
+      - cart-service
+      - order-service
+      - pay-service
+      - ship-service
+      - comment-rate-service
+      - recommender-service
+
+volumes:
+  mysql_data:

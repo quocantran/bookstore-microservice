@@ -1,0 +1,103 @@
+{% extends 'base.html' %}
+{% block title %}Đăng Ký - Nhà Sách Online{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-body p-5">
+                    <div class="text-center mb-4">
+                        <i class="bi bi-person-plus fs-1 text-primary"></i>
+                        <h2 class="mt-2">Tạo Tài Khoản</h2>
+                        <p class="text-muted">Tham gia Nhà Sách Online ngay</p>
+                    </div>
+                    
+                    <form method="post">
+                        {% csrf_token %}
+                        <div class="mb-3">
+                            <label class="form-label">Họ và tên</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-person"></i></span>
+                                <input type="text" name="name" class="form-control" placeholder="John Doe" value="{{ form_data.name|default:'' }}" required>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Địa chỉ Email</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                                <input type="email" name="email" class="form-control" placeholder="your@email.com" value="{{ form_data.email|default:'' }}" required>
+                            </div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Mật khẩu</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-lock"></i></span>
+                                <input type="password" name="password" id="password" class="form-control" placeholder="••••••••" required minlength="6">
+                            </div>
+                            <small class="text-muted">Tối thiểu 6 ký tự</small>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Xác nhận mật khẩu</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-lock-fill"></i></span>
+                                <input type="password" name="confirm_password" id="confirm_password" class="form-control" placeholder="••••••••" required minlength="6">
+                            </div>
+                            <div id="pw-match" class="form-text text-danger d-none">Mật khẩu không khớp</div>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="form-label">Số điện thoại (Tùy chọn)</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-telephone"></i></span>
+                                <input type="tel" name="phone" class="form-control" placeholder="+1 234 567 890" value="{{ form_data.phone|default:'' }}">
+                            </div>
+                        </div>
+                        
+                        <div class="mb-4">
+                            <label class="form-label">Địa chỉ (Tùy chọn)</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                                <textarea name="address" class="form-control" rows="2" placeholder="Địa chỉ giao hàng của bạn">{{ form_data.address|default:'' }}</textarea>
+                            </div>
+                        </div>
+                        
+                        <button type="submit" class="btn btn-primary w-100 py-2">
+                            <i class="bi bi-person-plus me-2"></i>Tạo Tài Khoản
+                        </button>
+                    </form>
+                    
+                    <hr class="my-4">
+                    
+                    <p class="text-center mb-0">
+                        Đã có tài khoản? <a href="{% url 'login' %}" class="text-primary fw-semibold">Đăng Nhập</a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const pw = document.getElementById('password');
+    const cpw = document.getElementById('confirm_password');
+    const msg = document.getElementById('pw-match');
+
+    function checkMatch() {
+        if (cpw.value && pw.value !== cpw.value) {
+            msg.classList.remove('d-none');
+            cpw.setCustomValidity('Mật khẩu không khớp');
+        } else {
+            msg.classList.add('d-none');
+            cpw.setCustomValidity('');
+        }
+    }
+    pw.addEventListener('input', checkMatch);
+    cpw.addEventListener('input', checkMatch);
+</script>
+{% endblock %}

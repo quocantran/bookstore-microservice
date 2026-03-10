@@ -1,0 +1,125 @@
+{% extends 'staff/base.html' %}
+{% block page_title %}Bảng Điều Khiển{% endblock %}
+
+{% block content %}
+<!-- Stats -->
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="stat-card blue">
+            <div class="d-flex justify-content-between">
+                <div>
+                    <h3 class="mb-1">{{ books|length }}</h3>
+                    <p class="mb-0 opacity-75">Tổng Sách</p>
+                </div>
+                <i class="bi bi-book fs-1 opacity-50"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card green">
+            <div class="d-flex justify-content-between">
+                <div>
+                    <h3 class="mb-1">{{ books|length }}</h3>
+                    <p class="mb-0 opacity-75">Còn Hàng</p>
+                </div>
+                <i class="bi bi-check-circle fs-1 opacity-50"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card orange">
+            <div class="d-flex justify-content-between">
+                <div>
+                    <h3 class="mb-1">0</h3>
+                    <p class="mb-0 opacity-75">Sắp Hết</p>
+                </div>
+                <i class="bi bi-exclamation-triangle fs-1 opacity-50"></i>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="stat-card purple">
+            <div class="d-flex justify-content-between">
+                <div>
+                    <h3 class="mb-1">0</h3>
+                    <p class="mb-0 opacity-75">Hết Hàng</p>
+                </div>
+                <i class="bi bi-x-circle fs-1 opacity-50"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Books Table -->
+<div class="card">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+        <h5 class="mb-0"><i class="bi bi-book me-2"></i>Tất Cả Sách</h5>
+        <a href="{% url 'staff_book_create' %}" class="btn btn-primary">
+            <i class="bi bi-plus-lg me-2"></i>Thêm Sách Mới
+        </a>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Tên sách</th>
+                        <th>Tác giả</th>
+                        <th>Thể loại</th>
+                        <th>Giá</th>
+                        <th>Kho</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for book in books %}
+                    <tr>
+                        <td>{{ book.id }}</td>
+                        <td>
+                            <strong>{{ book.title }}</strong>
+                            {% if book.isbn %}<br><small class="text-muted">ISBN: {{ book.isbn }}</small>{% endif %}
+                        </td>
+                        <td>{{ book.author }}</td>
+                        <td>
+                            {% if book.category %}
+                            <span class="badge bg-primary bg-opacity-10 text-primary">{{ book.category }}</span>
+                            {% else %}
+                            <span class="text-muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td class="fw-bold">{{ book.price }}₫</td>
+                        <td>
+                            {% if book.stock > 10 %}
+                            <span class="badge bg-success">{{ book.stock }}</span>
+                            {% elif book.stock > 0 %}
+                            <span class="badge bg-warning text-dark">{{ book.stock }}</span>
+                            {% else %}
+                            <span class="badge bg-danger">Hết hàng</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'staff_book_edit' book.id %}" class="btn btn-sm btn-outline-primary me-1">
+                                <i class="bi bi-pencil"></i>
+                            </a>
+                            <form method="post" action="{% url 'staff_book_delete' book.id %}" class="d-inline" onsubmit="return confirm('Xóa cuốn sách này?');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-center py-4 text-muted">
+                            Chưa có sách. <a href="{% url 'staff_book_create' %}">Thêm sách đầu tiên</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

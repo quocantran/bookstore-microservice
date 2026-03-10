@@ -1,0 +1,106 @@
+{% extends 'staff/base.html' %}
+{% block page_title %}Quản Lý Đơn Hàng{% endblock %}
+
+{% block content %}
+<!-- Stats -->
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="stat-card blue">
+            <div class="d-flex justify-content-between">
+                <div>
+                    <h3 class="mb-1">{{ orders|length }}</h3>
+                    <p class="mb-0 opacity-75">Tổng Đơn</p>
+                </div>
+                <i class="bi bi-receipt fs-1 opacity-50"></i>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Filter -->
+<div class="card mb-4">
+    <div class="card-body py-3">
+        <form method="get" class="d-flex align-items-center gap-3">
+            <label class="form-label mb-0 fw-bold">Lọc trạng thái:</label>
+            <select name="status" class="form-select" style="width:auto" onchange="this.form.submit()">
+                <option value="">Tất cả</option>
+                <option value="PENDING" {% if status_filter == 'PENDING' %}selected{% endif %}>Đang chờ</option>
+                <option value="CONFIRMED" {% if status_filter == 'CONFIRMED' %}selected{% endif %}>Đã xác nhận</option>
+                <option value="PAID" {% if status_filter == 'PAID' %}selected{% endif %}>Đã thanh toán</option>
+                <option value="SHIPPED" {% if status_filter == 'SHIPPED' %}selected{% endif %}>Đang giao hàng</option>
+                <option value="DELIVERED" {% if status_filter == 'DELIVERED' %}selected{% endif %}>Đã nhận hàng</option>
+                <option value="CANCELLED" {% if status_filter == 'CANCELLED' %}selected{% endif %}>Đã hủy</option>
+            </select>
+        </form>
+    </div>
+</div>
+
+<!-- Orders Table -->
+<div class="card">
+    <div class="card-header bg-white py-3">
+        <h5 class="mb-0"><i class="bi bi-receipt me-2"></i>Danh Sách Đơn Hàng</h5>
+    </div>
+    <div class="card-body">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Mã đơn</th>
+                        <th>Khách hàng</th>
+                        <th>Tổng tiền</th>
+                        <th>Thanh toán</th>
+                        <th>Trạng thái</th>
+                        <th>Ngày tạo</th>
+                        <th>Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for order in orders %}
+                    <tr>
+                        <td><strong>{{ order.order_number|default:order.id }}</strong></td>
+                        <td>KH #{{ order.customer_id }}</td>
+                        <td class="fw-bold">{{ order.total_amount }}₫</td>
+                        <td>
+                            {% if order.payment_method == 'COD' %}
+                            <span class="badge bg-info">COD</span>
+                            {% elif order.payment_method == 'BANK_TRANSFER' %}
+                            <span class="badge bg-warning text-dark">CK Ngân hàng</span>
+                            {% else %}
+                            <span class="badge bg-secondary">{{ order.payment_method }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if order.status == 'PENDING' %}
+                            <span class="badge bg-warning text-dark">Đang chờ</span>
+                            {% elif order.status == 'CONFIRMED' %}
+                            <span class="badge bg-primary">Đã xác nhận</span>
+                            {% elif order.status == 'PAID' %}
+                            <span class="badge bg-success">Đã thanh toán</span>
+                            {% elif order.status == 'SHIPPED' %}
+                            <span class="badge bg-info">Đang giao hàng</span>
+                            {% elif order.status == 'DELIVERED' %}
+                            <span class="badge bg-success">Đã nhận hàng</span>
+                            {% elif order.status == 'CANCELLED' %}
+                            <span class="badge bg-danger">Đã hủy</span>
+                            {% else %}
+                            <span class="badge bg-secondary">{{ order.status }}</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ order.created_at|truncatechars:19 }}</td>
+                        <td>
+                            <a href="{% url 'staff_order_detail' order.id %}" class="btn btn-sm btn-outline-primary">
+                                <i class="bi bi-eye"></i> Chi tiết
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" class="text-center py-4 text-muted">Chưa có đơn hàng nào</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

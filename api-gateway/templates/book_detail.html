@@ -1,0 +1,287 @@
+{% extends 'base.html' %}
+{% block title %}{{ book.title }} - Nhà Sách Online{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <nav aria-label="breadcrumb" class="mb-4">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{% url 'home' %}">Trang chủ</a></li>
+            <li class="breadcrumb-item"><a href="{% url 'books' %}">Sách</a></li>
+            <li class="breadcrumb-item active">{{ book.title }}</li>
+        </ol>
+    </nav>
+    
+    <div class="row g-5">
+        <!-- Book Image -->
+        <div class="col-md-4">
+            <div class="card">
+                <div class="book-placeholder" style="height: 400px; font-size: 6rem;">
+                    <i class="bi bi-book"></i>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Book Details -->
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-body p-4">
+                    {% if book.category %}
+                    <span class="category-badge mb-3 d-inline-block">{{ book.category }}</span>
+                    {% endif %}
+                    
+                    <h1 class="mb-2">{{ book.title }}</h1>
+                    <p class="text-muted fs-5 mb-4">của <strong>{{ book.author }}</strong></p>
+                    
+                    <!-- Rating -->
+                    <div class="d-flex align-items-center mb-4">
+                        <div class="rating me-3">
+                            {% for i in "12345" %}
+                                {% if rating.average_rating >= forloop.counter %}
+                                <i class="bi bi-star-fill"></i>
+                                {% elif rating.average_rating >= forloop.counter|add:"-0.5" %}
+                                <i class="bi bi-star-half"></i>
+                                {% else %}
+                                <i class="bi bi-star"></i>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <span class="text-muted">
+                            {{ rating.average_rating|default:"0"|floatformat:1 }} 
+                            ({{ rating.total_ratings|default:"0" }} đánh giá)
+                        </span>
+                    </div>
+                    
+                    <!-- Price -->
+                    <div class="d-flex align-items-center mb-4">
+                        <span class="fs-2 fw-bold text-primary me-3">{{ book.price }}₫</span>
+                        {% if book.stock > 0 %}
+                        <span class="badge bg-success bg-opacity-10 text-success fs-6 py-2 px-3">
+                            <i class="bi bi-check-circle me-1"></i>Còn hàng ({{ book.stock }} sản phẩm)
+                        </span>
+                        {% else %}
+                        <span class="badge bg-danger bg-opacity-10 text-danger fs-6 py-2 px-3">
+                            <i class="bi bi-x-circle me-1"></i>Hết hàng
+                        </span>
+                        {% endif %}
+                    </div>
+                    
+                    <!-- Description -->
+                    {% if book.description %}
+                    <div class="mb-4">
+                        <h5>Mô tả</h5>
+                        <p class="text-muted">{{ book.description }}</p>
+                    </div>
+                    {% endif %}
+                    
+                    <!-- Book Info -->
+                    <div class="row mb-4">
+                        {% if book.isbn %}
+                        <div class="col-6">
+                            <p class="mb-1 text-muted small">ISBN</p>
+                            <p class="fw-semibold">{{ book.isbn }}</p>
+                        </div>
+                        {% endif %}
+                        <div class="col-6">
+                            <p class="mb-1 text-muted small">Thể loại</p>
+                            <p class="fw-semibold">{{ book.category|default:"Chung" }}</p>
+                        </div>
+                    </div>
+                    
+                    <!-- Add to Cart -->
+                    {% if book.stock > 0 %}
+                    <div class="d-flex gap-3 align-items-center">
+                        <div class="input-group" style="width: 140px; min-width: 140px;">
+                            <button class="btn btn-outline-secondary px-3" type="button" onclick="decrementQty()">−</button>
+                            <input type="text" id="quantity-{{ book.id }}" class="form-control text-center px-0" value="1" readonly style="min-width: 40px;">
+                            <button class="btn btn-outline-secondary px-3" type="button" onclick="incrementQty()">+</button>
+                        </div>
+                        <button onclick="addToCart({{ book.id }}, this)" class="btn btn-primary btn-lg flex-grow-1">
+                            <i class="bi bi-cart-plus me-2"></i>Thêm vào giỏ
+                        </button>
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Similar Books -->
+    {% if similar_books %}
+    <section class="mt-5">
+        <div class="section-header">
+            <h2><i class="bi bi-people me-2"></i>Có Thể Bạn Cũng Thích</h2>
+            <p class="text-muted">Dựa trên xu hướng mua hàng</p>
+        </div>
+        <div class="row g-4 mt-3">
+            {% for rec in similar_books %}
+            <div class="col-6 col-md-3">
+                <div class="card book-card h-100">
+                    <div class="book-placeholder">
+                        <i class="bi bi-book"></i>
+                    </div>
+                    <div class="card-body">
+                        <h6 class="card-title text-truncate">{{ rec.title }}</h6>
+                        <p class="text-muted small mb-2">{{ rec.author }}</p>
+                        <span class="price-tag">{{ rec.price }}₫</span>
+                    </div>
+                    <div class="card-footer bg-transparent border-0 pt-0">
+                        <a href="{% url 'book_detail' rec.book_id|default:rec.id %}" class="btn btn-outline-primary btn-sm w-100">Xem</a>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    
+    <!-- Reviews Section -->
+    <section class="mt-5">
+        <div class="row">
+            <div class="col-lg-8">
+                <div class="section-header">
+                    <h2><i class="bi bi-chat-quote me-2"></i>Đánh Giá Từ Khách Hàng</h2>
+                </div>
+                
+                {% if customer %}
+                <!-- Write Review Form -->
+                <div class="card mb-4">
+                    <div class="card-body">
+                        <h5 class="mb-3">Viết Đánh Giá</h5>
+                        <form method="post" action="{% url 'write_review' book.id %}">
+                            {% csrf_token %}
+                            <div class="mb-3">
+                                <label class="form-label">Xếp hạng</label>
+                                <div class="rating-input">
+                                    {% for i in "54321" %}
+                                    <input type="radio" name="rating" value="{{ i }}" id="star{{ i }}" {% if forloop.first %}checked{% endif %}>
+                                    <label for="star{{ i }}"><i class="bi bi-star-fill"></i></label>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Tiêu đề đánh giá</label>
+                                <input type="text" name="title" class="form-control" placeholder="Tóm tắt đánh giá của bạn">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Đánh giá của bạn</label>
+                                <textarea name="content" class="form-control" rows="4" placeholder="Chia sẻ suy nghĩ của bạn về cuốn sách này..."></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Gửi Đánh Giá</button>
+                        </form>
+                    </div>
+                </div>
+                {% endif %}
+                
+                <!-- Reviews List -->
+                {% for review in reviews %}
+                <div class="card mb-3">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between align-items-start mb-2">
+                            <div>
+                                <strong>{{ review.customer_name|default:"Ẩn danh" }}</strong>
+                                {% if review.is_verified_purchase %}
+                                <span class="badge bg-success bg-opacity-10 text-success ms-2">Đã mua hàng</span>
+                                {% endif %}
+                            </div>
+                            <div class="rating">
+                                {% for i in "12345" %}
+                                    {% if review.rating >= forloop.counter %}
+                                    <i class="bi bi-star-fill" style="font-size: 0.8rem;"></i>
+                                    {% else %}
+                                    <i class="bi bi-star" style="font-size: 0.8rem;"></i>
+                                    {% endif %}
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% if review.title %}
+                        <h6 class="mb-2">{{ review.title }}</h6>
+                        {% endif %}
+                        <p class="text-muted mb-2">{{ review.content }}</p>
+                        <small class="text-muted">{{ review.created_at|date:"F d, Y" }}</small>
+                    </div>
+                </div>
+                {% empty %}
+                <div class="text-center py-4 text-muted">
+                    <i class="bi bi-chat-dots fs-1"></i>
+                    <p class="mt-2">Chưa có đánh giá nào. Hãy là người đầu tiên đánh giá cuốn sách này!</p>
+                </div>
+                {% endfor %}
+            </div>
+            
+            <!-- Rating Summary -->
+            <div class="col-lg-4">
+                <div class="card">
+                    <div class="card-body text-center">
+                        <h2 class="display-4 fw-bold text-primary mb-0">{{ rating.average_rating|default:"0"|floatformat:1 }}</h2>
+                        <div class="rating mb-2">
+                            {% for i in "12345" %}
+                                {% if rating.average_rating >= forloop.counter %}
+                                <i class="bi bi-star-fill fs-4"></i>
+                                {% else %}
+                                <i class="bi bi-star fs-4"></i>
+                                {% endif %}
+                            {% endfor %}
+                        </div>
+                        <p class="text-muted">Dựa trên {{ rating.total_ratings|default:"0" }} đánh giá</p>
+                        
+                        {% if rating.rating_distribution %}
+                        <hr>
+                        {% for star, count in rating.rating_distribution.items %}
+                        <div class="d-flex align-items-center mb-2">
+                            <span class="me-2" style="width: 20px;">{{ star }}</span>
+                            <i class="bi bi-star-fill text-warning me-2"></i>
+                            <div class="progress flex-grow-1" style="height: 8px;">
+                                <div class="progress-bar bg-warning" style="width: {% widthratio count rating.total_ratings 100 %}%"></div>
+                            </div>
+                            <span class="ms-2 text-muted" style="width: 30px;">{{ count }}</span>
+                        </div>
+                        {% endfor %}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+{% block extra_js %}
+<script>
+    const maxStock = {{ book.stock|default:"99" }};
+    
+    function incrementQty() {
+        const input = document.querySelector('input[id^="quantity-"]');
+        if (parseInt(input.value) < maxStock) {
+            input.value = parseInt(input.value) + 1;
+        }
+    }
+    
+    function decrementQty() {
+        const input = document.querySelector('input[id^="quantity-"]');
+        if (parseInt(input.value) > 1) {
+            input.value = parseInt(input.value) - 1;
+        }
+    }
+</script>
+<style>
+    .rating-input {
+        display: flex;
+        flex-direction: row-reverse;
+        justify-content: flex-end;
+    }
+    .rating-input input {
+        display: none;
+    }
+    .rating-input label {
+        cursor: pointer;
+        font-size: 1.5rem;
+        color: #d1d5db;
+        padding: 0 2px;
+    }
+    .rating-input input:checked ~ label,
+    .rating-input label:hover,
+    .rating-input label:hover ~ label {
+        color: #fbbf24;
+    }
+</style>
+{% endblock %}
+{% endblock %}
