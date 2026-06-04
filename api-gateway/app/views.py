@@ -1,739 +1,663 @@
-from django.shortcuts import render, redirect
-from django.http import JsonResponse
-from django.views import View
-from django.contrib import messages
+"""
+API Gateway Views - Pure REST API with JWT Authentication and RBAC.
+"""
+from rest_framework.views import APIView
+from rest_framework.response import Response
+from rest_framework import status
 import json
 
+from .jwt_utils import (
+    generate_tokens, get_user_from_request, verify_token,
+    ROLE_ADMIN, ROLE_STAFF, ROLE_CUSTOMER
+)
 from .services import (
-    BookService, CustomerService, CartService, OrderService,
-    CommentRateService, RecommenderService, PayService, ShipService,
-    StaffService, CatalogService
+    ProductService, CustomerService, CartService, OrderService,
+    CommentRateService, ShipService, StaffService, PayService, RecommenderService
 )
 
 
-class HomeView(View):
-    """Homepage with featured books and recommendations"""
-    
-    def get(self, request):
-        books = BookService.get_books() or []
-        categories = CatalogService.get_categories() or []
-        popular = RecommenderService.get_popular_books(limit=6) or {}
-        
-        # Popular books – fall back to first 6 books when recommender has none
-        popular_books = popular.get('popular_books', [])
-        if not popular_books and books:
-            popular_books = books[:6]
-        
-        # Get customer recommendations if logged in
-        recommendations = []
-        customer_id = request.session.get('customer_id')
-        if customer_id:
-            rec_data = RecommenderService.get_recommendations(customer_id, limit=6)
-            if rec_data:
-                recommendations = rec_data.get('recommendations', [])
-        
-        context = {
-            'books': books[:12],
-            'categories': categories,
-            'popular_books': popular_books,
-            'recommendations': recommendations,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'home.html', context)
+def require_auth(view_func):
+    """Decorator to require authentication."""
+    def wrapper(self, request, *args, **kwargs):
+        user = get_user_from_request(request)
+        if not user:
+            return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+        request.user_data = user
+        return view_func(self, request, *args, **kwargs)
+    return wrapper
 
 
-class BookListView(View):
-    """Browse all books with filters"""
-    
-    def get(self, request):
-        search = request.GET.get('search', '')
-        category = request.GET.get('category', '')
-        
-        books = BookService.get_books(search=search, category=category) or []
-        categories = CatalogService.get_categories() or []
-        
-        context = {
-            'books': books,
-            'categories': categories,
-            'search': search,
-            'selected_category': category,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'books.html', context)
+def require_role(*roles):
+    """Decorator to require specific roles."""
+    def decorator(view_func):
+        def wrapper(self, request, *args, **kwargs):
+            user = get_user_from_request(request)
+            if not user:
+                return Response({'error': 'Authentication required'}, status=status.HTTP_401_UNAUTHORIZED)
+            if user.get('role') not in roles:
+                return Response({'error': 'Permission denied'}, status=status.HTTP_403_FORBIDDEN)
+            request.user_data = user
+            return view_func(self, request, *args, **kwargs)
+        return wrapper
+    return decorator
 
 
-class BookDetailView(View):
-    """Book detail page with reviews and recommendations"""
-    
-    def get(self, request, book_id):
-        book = BookService.get_book(book_id)
-        if not book:
-            messages.error(request, 'Không tìm thấy sách')
-            return redirect('home')
-        
-        # Record view event for recommendations
-        customer_id = request.session.get('customer_id')
-        RecommenderService.record_view(book_id, customer_id)
-        
-        rating_data = CommentRateService.get_book_rating(book_id) or {}
-        reviews = CommentRateService.get_book_reviews(book_id) or []
-        similar = RecommenderService.get_similar_books(book_id, limit=4) or {}
-        similar_books = similar.get('similar_books', [])
-        
-        # Fallback: if no similar books from AI, pick other books as suggestions
-        if not similar_books:
-            all_books = BookService.get_books() or []
-            similar_books = [b for b in all_books if b.get('id') != book_id][:4]
-        
-        context = {
-            'book': book,
-            'rating': rating_data,
-            'reviews': reviews,
-            'similar_books': similar_books,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'book_detail.html', context)
+# ─── Auth APIs ──────────────────────────────────────────────
 
+class CustomerRegisterView(APIView):
+    """POST: Register a new customer."""
 
-class RegisterView(View):
-    """Customer registration"""
-    
-    def get(self, request):
-        return render(request, 'register.html')
-    
     def post(self, request):
-        password = request.POST.get('password', '')
-        data = {
-            'name': request.POST.get('name'),
-            'email': request.POST.get('email'),
-            'password': password,
-            'confirm_password': request.POST.get('confirm_password', password),
-            'phone': request.POST.get('phone', ''),
-            'address': request.POST.get('address', ''),
-        }
-        
+        data = request.data
         result = CustomerService.register(data)
         if result and result.get('success'):
-            messages.success(request, 'Đăng ký thành công! Vui lòng đăng nhập.')
-            return redirect('login')
-        
-        # Extract field-level errors if available
-        errors = result.get('errors', {}) if result else {}
-        error_msg = 'Đăng ký thất bại. '
-        if errors.get('email'):
-            error_msg += errors['email'][0]
-        elif errors.get('confirm_password'):
-            error_msg += errors['confirm_password'][0]
-        else:
-            error_msg += 'Vui lòng kiểm tra lại thông tin.'
-        messages.error(request, error_msg)
-        return render(request, 'register.html', {'form_data': data})
+            return Response({
+                'success': True,
+                'message': 'Registration successful'
+            }, status=status.HTTP_201_CREATED)
+        return Response(
+            result or {'error': 'Registration failed'},
+            status=status.HTTP_400_BAD_REQUEST
+        )
 
 
-class LoginView(View):
-    """Customer login"""
-    
-    def get(self, request):
-        return render(request, 'login.html')
-    
+class CustomerLoginView(APIView):
+    """POST: Customer login → JWT token."""
+
     def post(self, request):
-        email = request.POST.get('email')
-        password = request.POST.get('password')
-        
+        email = request.data.get('email')
+        password = request.data.get('password')
+
         result = CustomerService.login(email, password)
         if result and 'customer' in result:
-            request.session['customer_id'] = result['customer']['id']
-            request.session['customer'] = result['customer']
-            messages.success(request, f"Chào mừng trở lại, {result['customer']['name']}!")
-            return redirect('home')
-        
-        messages.error(request, 'Email hoặc mật khẩu không đúng')
-        return render(request, 'login.html')
+            customer = result['customer']
+            tokens = generate_tokens(customer, ROLE_CUSTOMER)
+            return Response({
+                'success': True,
+                'user': customer,
+                'role': ROLE_CUSTOMER,
+                **tokens,
+            })
+        return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
 
-class LogoutView(View):
-    """Customer logout"""
-    
-    def get(self, request):
-        request.session.flush()
-        messages.success(request, 'Bạn đã đăng xuất thành công.')
-        return redirect('home')
-
-
-class ProfileView(View):
-    """Customer profile page"""
-
-    def get(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            messages.error(request, 'Vui lòng đăng nhập')
-            return redirect('login')
-        customer_data = CustomerService.get_customer(customer_id) or {}
-        customer = customer_data.get('customer', customer_data) if isinstance(customer_data, dict) else {}
-        addresses = CustomerService.get_addresses(customer_id)
-        context = {
-            'customer': customer,
-            'addresses': addresses,
-        }
-        return render(request, 'profile.html', context)
+class StaffLoginView(APIView):
+    """POST: Staff login → JWT token."""
 
     def post(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return redirect('login')
-        data = {
-            'name': request.POST.get('name'),
-            'phone': request.POST.get('phone', ''),
-        }
-        result = CustomerService.update_customer(customer_id, data)
-        if result and result.get('success'):
-            request.session['customer'] = result.get('customer', request.session.get('customer'))
-            messages.success(request, 'Cập nhật thông tin thành công!')
-        else:
-            messages.error(request, 'Cập nhật thất bại')
-        return redirect('profile')
+        email = request.data.get('email')
+        password = request.data.get('password')
 
+        # Check for admin hardcoded account
+        if email == 'admin@ecommerce.com' and password == 'admin123':
+            admin_data = {'id': 0, 'email': email, 'name': 'Admin'}
+            tokens = generate_tokens(admin_data, ROLE_ADMIN)
+            return Response({
+                'success': True,
+                'user': admin_data,
+                'role': ROLE_ADMIN,
+                **tokens,
+            })
 
-class AddressCreateView(View):
-    """Create a new address"""
-
-    def post(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return redirect('login')
-        data = {
-            'label': request.POST.get('label', ''),
-            'recipient_name': request.POST.get('recipient_name'),
-            'phone': request.POST.get('phone'),
-            'address_line': request.POST.get('address_line'),
-            'city': request.POST.get('city', ''),
-            'is_default': request.POST.get('is_default') == 'on',
-        }
-        result = CustomerService.create_address(customer_id, data)
-        if result and result.get('success'):
-            messages.success(request, 'Thêm địa chỉ thành công!')
-        else:
-            messages.error(request, 'Thêm địa chỉ thất bại')
-        return redirect('profile')
-
-
-class AddressDeleteView(View):
-    """Delete an address"""
-
-    def post(self, request, address_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return redirect('login')
-        CustomerService.delete_address(customer_id, address_id)
-        messages.success(request, 'Đã xóa địa chỉ')
-        return redirect('profile')
-
-
-class SetDefaultAddressView(View):
-    """Set an address as default"""
-
-    def post(self, request, address_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return redirect('login')
-        CustomerService.set_default_address(customer_id, address_id)
-        messages.success(request, 'Đã cập nhật địa chỉ mặc định')
-        return redirect('profile')
-
-
-class CartView(View):
-    """View and manage cart"""
-    
-    def get(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            messages.error(request, 'Vui lòng đăng nhập để xem giỏ hàng')
-            return redirect('login')
-        
-        cart_summary = CartService.get_cart_summary(customer_id) or {}
-        
-        context = {
-            'cart': cart_summary,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'cart.html', context)
-
-
-class AddToCartView(View):
-    """Add item to cart"""
-    
-    def post(self, request, book_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return JsonResponse({'error': 'Vui lòng đăng nhập trước'}, status=401)
-        
-        quantity = int(request.POST.get('quantity', 1))
-        result = CartService.add_item(customer_id, book_id, quantity)
-        
-        if result:
-            return JsonResponse({'success': True, 'message': 'Đã thêm vào giỏ hàng'})
-        return JsonResponse({'error': 'Thêm vào giỏ hàng thất bại'}, status=400)
-
-
-class UpdateCartItemView(View):
-    """Update cart item quantity"""
-    
-    def post(self, request, item_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return JsonResponse({'error': 'Vui lòng đăng nhập trước'}, status=401)
-        
-        quantity = int(request.POST.get('quantity', 1))
-        result = CartService.update_item(customer_id, item_id, quantity)
-        
-        if result:
-            return JsonResponse({'success': True})
-        return JsonResponse({'error': 'Cập nhật giỏ hàng thất bại'}, status=400)
-
-
-class RemoveCartItemView(View):
-    """Remove item from cart"""
-    
-    def post(self, request, item_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return JsonResponse({'error': 'Vui lòng đăng nhập trước'}, status=401)
-        
-        result = CartService.remove_item(customer_id, item_id)
-        
-        if result:
-            return JsonResponse({'success': True})
-        return JsonResponse({'error': 'Xóa sản phẩm thất bại'}, status=400)
-
-
-class CheckoutView(View):
-    """Checkout page"""
-    
-    def get(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            messages.error(request, 'Vui lòng đăng nhập để thanh toán')
-            return redirect('login')
-        
-        cart_summary = CartService.get_cart_summary(customer_id) or {}
-        shipping_methods = ShipService.get_shipping_methods() or []
-        customer = request.session.get('customer', {})
-        addresses = CustomerService.get_addresses(customer_id)
-        
-        context = {
-            'cart': cart_summary,
-            'shipping_methods': shipping_methods,
-            'customer': customer,
-            'addresses': addresses,
-        }
-        return render(request, 'checkout.html', context)
-    
-    def post(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return redirect('login')
-        
-        customer = request.session.get('customer', {})
-        
-        # Get address from selected address or manual input
-        shipping_address = request.POST.get('shipping_address', customer.get('address', ''))
-        recipient_name = request.POST.get('recipient_name', customer.get('name', ''))
-        recipient_phone = request.POST.get('recipient_phone', customer.get('phone', ''))
-        
-        # Check if an address was selected
-        selected_address_id = request.POST.get('selected_address')
-        if selected_address_id:
-            addresses = CustomerService.get_addresses(customer_id)
-            for addr in addresses:
-                if str(addr.get('id')) == selected_address_id:
-                    shipping_address = addr.get('address_line', shipping_address)
-                    recipient_name = addr.get('recipient_name', recipient_name)
-                    recipient_phone = addr.get('phone', recipient_phone)
-                    break
-        
-        order_data = {
-            'customer_id': customer_id,
-            'shipping_address': shipping_address,
-            'shipping_method': request.POST.get('shipping_method', 'STANDARD').upper(),
-            'payment_method': request.POST.get('payment_method', 'COD').upper(),
-            'notes': request.POST.get('notes', ''),
-            'recipient_name': recipient_name,
-            'recipient_phone': recipient_phone,
-        }
-        
-        result = OrderService.create_order(order_data)
-        
-        order = result.get('order', {}) if result else {}
-        if order.get('id'):
-            # Record purchase events for recommender
-            for item in (order.get('items') or []):
-                RecommenderService.record_purchase(
-                    customer_id, item.get('book_id'), order['id']
-                )
-            messages.success(request, f"Đơn hàng #{order.get('order_number', order['id'])} đã đặt thành công!")
-            return redirect('order_detail', order_id=order['id'])
-        
-        messages.error(request, 'Đặt hàng thất bại. Vui lòng thử lại.')
-        return redirect('checkout')
-
-
-class OrderListView(View):
-    """View customer orders"""
-    
-    def get(self, request):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            messages.error(request, 'Vui lòng đăng nhập để xem đơn hàng')
-            return redirect('login')
-        
-        orders_data = OrderService.get_orders(customer_id) or {}
-        orders = orders_data.get('orders', []) if isinstance(orders_data, dict) else orders_data
-        
-        context = {
-            'orders': orders,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'orders.html', context)
-
-
-class OrderDetailView(View):
-    """View order details"""
-    
-    def get(self, request, order_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            messages.error(request, 'Vui lòng đăng nhập để xem đơn hàng')
-            return redirect('login')
-        
-        order_data = OrderService.get_order(order_id)
-        order = order_data.get('order') if isinstance(order_data, dict) else order_data
-        if not order:
-            messages.error(request, 'Không tìm thấy đơn hàng')
-            return redirect('orders')
-        
-        context = {
-            'order': order,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'order_detail.html', context)
-
-
-class WriteReviewView(View):
-    """Write a book review"""
-    
-    def post(self, request, book_id):
-        customer_id = request.session.get('customer_id')
-        if not customer_id:
-            return JsonResponse({'error': 'Please login first'}, status=401)
-        
-        customer = request.session.get('customer', {})
-        
-        review_data = {
-            'book_id': book_id,
-            'customer_id': customer_id,
-            'customer_name': customer.get('name', 'Anonymous'),
-            'rating': int(request.POST.get('rating', 5)),
-            'title': request.POST.get('title', ''),
-            'content': request.POST.get('content', ''),
-        }
-        
-        result = CommentRateService.create_review(review_data)
-        
-        if result:
-            messages.success(request, 'Cảm ơn bạn đã đánh giá!')
-        else:
-            messages.error(request, 'Gửi đánh giá thất bại')
-        
-        return redirect('book_detail', book_id=book_id)
-
-
-class TrackOrderView(View):
-    """Track shipment by SHIP-XXX or ORD-XXX"""
-
-    def get(self, request):
-        query = request.GET.get('tracking', '').strip()
-        shipment = None
-
-        if query:
-            if query.upper().startswith('SHIP-'):
-                # Direct tracking number
-                shipment = ShipService.track_shipment(query.upper())
-            elif query.upper().startswith('ORD-'):
-                # Order number → get order → get tracking
-                order_data = OrderService.get_order_by_number(query.upper())
-                order = order_data.get('order') if isinstance(order_data, dict) else None
-                if order:
-                    tracking = order.get('tracking_number', '')
-                    if tracking:
-                        shipment = ShipService.track_shipment(tracking)
-                    else:
-                        # Fallback: look up by order id in ship-service
-                        shipment = ShipService.track_by_order_id(order['id'])
-            else:
-                # Try as tracking number directly
-                shipment = ShipService.track_shipment(query)
-
-        context = {
-            'tracking_number': query,
-            'shipment': shipment,
-            'customer': request.session.get('customer'),
-        }
-        return render(request, 'track_order.html', context)
-
-
-# Staff Views
-class StaffLoginView(View):
-    """Staff login"""
-    
-    def get(self, request):
-        return render(request, 'staff/login.html')
-    
-    def post(self, request):
-        email = request.POST.get('email')
-        password = request.POST.get('password')
-        
         result = StaffService.login(email, password)
         if result and 'staff' in result:
-            request.session['staff_id'] = result['staff']['id']
-            request.session['staff'] = result['staff']
-            messages.success(request, f"Chào mừng, {result['staff']['name']}!")
-            return redirect('staff_dashboard')
-        
-        messages.error(request, 'Thông tin đăng nhập không hợp lệ')
-        return render(request, 'staff/login.html')
+            staff = result['staff']
+            tokens = generate_tokens(staff, ROLE_STAFF)
+            return Response({
+                'success': True,
+                'user': staff,
+                'role': ROLE_STAFF,
+                **tokens,
+            })
+        return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
 
 
-class StaffDashboardView(View):
-    """Staff dashboard"""
-    
-    def get(self, request):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        
-        books = BookService.get_books() or []
-        
-        context = {
-            'staff': staff,
-            'books': books,
-        }
-        return render(request, 'staff/dashboard.html', context)
+class TokenRefreshView(APIView):
+    """POST: Refresh access token."""
 
-
-class StaffBookCreateView(View):
-    """Staff create book"""
-    
-    def get(self, request):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        
-        categories = CatalogService.get_categories() or []
-        
-        context = {
-            'staff': staff,
-            'categories': categories,
-            'initial': {},
-            'is_edit': False,
-        }
-        return render(request, 'staff/book_form.html', context)
-    
     def post(self, request):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        
-        book_data = {
-            'title': request.POST.get('title'),
-            'author': request.POST.get('author'),
-            'description': request.POST.get('description', ''),
-            'price': request.POST.get('price'),
-            'stock': request.POST.get('stock'),
-            'category': request.POST.get('category', ''),
-            'isbn': request.POST.get('isbn', ''),
+        refresh_token = request.data.get('refresh_token')
+        if not refresh_token:
+            return Response({'error': 'Refresh token required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        payload = verify_token(refresh_token)
+        if not payload or payload.get('type') != 'refresh':
+            return Response({'error': 'Invalid refresh token'}, status=status.HTTP_401_UNAUTHORIZED)
+
+        user_data = {
+            'id': payload['user_id'],
+            'email': payload['email'],
+            'name': payload.get('name', ''),
         }
-        
-        result = StaffService.create_book(book_data, staff['id'])
-        
-        if result:
-            messages.success(request, 'Tạo sách thành công!')
-            return redirect('staff_dashboard')
-        
-        messages.error(request, 'Tạo sách thất bại')
-        categories = CatalogService.get_categories() or []
-        return render(request, 'staff/book_form.html', {
-            'staff': staff,
-            'categories': categories,
-            'initial': book_data,
-            'is_edit': False,
+        tokens = generate_tokens(user_data, payload['role'])
+        return Response({
+            'success': True,
+            **tokens,
         })
 
 
-class StaffBookEditView(View):
-    """Staff edit book"""
-    
-    def get(self, request, book_id):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        
-        book = BookService.get_book(book_id) or {}
-        categories = CatalogService.get_categories() or []
-        
-        context = {
-            'staff': staff,
-            'initial': book,
-            'categories': categories,
-            'is_edit': True,
-            'book_id': book_id,
-        }
-        return render(request, 'staff/book_form.html', context)
-    
-    def post(self, request, book_id):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        
-        book_data = {
-            'title': request.POST.get('title'),
-            'author': request.POST.get('author'),
-            'description': request.POST.get('description', ''),
-            'price': request.POST.get('price'),
-            'stock': request.POST.get('stock'),
-            'category': request.POST.get('category', ''),
-        }
-        
-        result = StaffService.update_book(book_id, book_data, staff['id'])
-        
-        if result:
-            messages.success(request, 'Cập nhật sách thành công!')
-            return redirect('staff_dashboard')
-        
-        messages.error(request, 'Cập nhật sách thất bại')
-        categories = CatalogService.get_categories() or []
-        return render(request, 'staff/book_form.html', {
-            'staff': staff,
-            'initial': book_data,
-            'categories': categories,
-            'is_edit': True,
-            'book_id': book_id,
+class MeView(APIView):
+    """GET: Get current user info from JWT."""
+
+    @require_auth
+    def get(self, request):
+        user = request.user_data
+        role = user.get('role')
+        user_detail = None
+
+        if role == ROLE_CUSTOMER:
+            raw = CustomerService.get_customer(user['user_id'])
+            # customer-service may return {'customer': {...}} or {...} directly
+            if isinstance(raw, dict):
+                user_detail = raw.get('customer', raw) if 'customer' in raw else raw
+
+        elif role in [ROLE_STAFF, ROLE_ADMIN]:
+            if user['user_id'] != 0:
+                raw = StaffService.get_staff(user['user_id'])
+                if isinstance(raw, dict):
+                    user_detail = raw.get('staff', raw) if 'staff' in raw else raw
+
+        # Merge: ensure user_id is always present (frontend needs it)
+        result_user = user_detail or user
+        if isinstance(result_user, dict) and 'user_id' not in result_user:
+            result_user['user_id'] = result_user.get('id', user.get('user_id'))
+
+        return Response({
+            'success': True,
+            'user': result_user,
+            'role': role,
         })
 
 
-class StaffBookDeleteView(View):
-    """Staff delete book"""
-    
-    def post(self, request, book_id):
-        staff = request.session.get('staff')
-        if not staff:
-            return JsonResponse({'error': 'Unauthorized'}, status=401)
-        
-        result = StaffService.delete_book(book_id, staff['id'])
-        
+# ─── Product APIs ───────────────────────────────────────────
+
+class ProductListView(APIView):
+    """GET: List products (public). POST: Create product (admin/staff)."""
+
+    def get(self, request):
+        params = {}
+        for key in ['search', 'category', 'domain', 'min_price', 'max_price']:
+            val = request.query_params.get(key)
+            if val:
+                params[key] = val
+        products = ProductService.get_products(params)
+        return Response({'success': True, 'products': products})
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    def post(self, request):
+        result = ProductService.create_product(request.data)
         if result:
-            messages.success(request, 'Xóa sách thành công!')
+            return Response({'success': True, 'product': result}, status=status.HTTP_201_CREATED)
+        return Response({'error': 'Failed to create product'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ProductDetailView(APIView):
+    """GET: Product detail (public). PUT/DELETE: Admin/Staff only."""
+
+    def get(self, request, product_id):
+        product = ProductService.get_product(product_id)
+        if not product:
+            return Response({'error': 'Product not found'}, status=status.HTTP_404_NOT_FOUND)
+        return Response({'success': True, 'product': product})
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    def put(self, request, product_id):
+        result = ProductService.update_product(product_id, request.data)
+        if result:
+            return Response({'success': True, 'product': result})
+        return Response({'error': 'Failed to update product'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    def delete(self, request, product_id):
+        result = ProductService.delete_product(product_id)
+        if result:
+            return Response({'success': True, 'message': 'Product deleted'})
+        return Response({'error': 'Failed to delete product'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Category APIs ──────────────────────────────────────────
+
+class CategoryListView(APIView):
+    """GET: List categories (public). POST: Create category (admin)."""
+
+    def get(self, request):
+        params = {}
+        domain = request.query_params.get('domain')
+        if domain:
+            params['domain'] = domain
+        categories = ProductService.get_categories(params)
+        return Response({'success': True, 'categories': categories})
+
+    @require_role(ROLE_ADMIN)
+    def post(self, request):
+        result = ProductService.create_category(request.data)
+        if result:
+            return Response({'success': True, 'category': result}, status=status.HTTP_201_CREATED)
+        return Response({'error': 'Failed to create category'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CategoryDetailView(APIView):
+    """PUT/DELETE: Admin only."""
+
+    @require_role(ROLE_ADMIN)
+    def put(self, request, category_id):
+        result = ProductService.update_category(category_id, request.data)
+        if result:
+            return Response({'success': True, 'category': result})
+        return Response({'error': 'Failed to update category'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @require_role(ROLE_ADMIN)
+    def delete(self, request, category_id):
+        result = ProductService.delete_category(category_id)
+        if result:
+            return Response({'success': True, 'message': 'Category deleted'})
+        return Response({'error': 'Failed to delete category'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Cart APIs ──────────────────────────────────────────────
+
+class CartView(APIView):
+    """GET: Get customer's cart. POST: Add item to cart."""
+
+    @require_auth
+    def get(self, request):
+        customer_id = request.user_data['user_id']
+        cart = CartService.get_cart_summary(customer_id) or {}
+        return Response({'success': True, 'cart': cart})
+
+    @require_auth
+    def post(self, request):
+        customer_id = request.user_data['user_id']
+        product_id = request.data.get('product_id')
+        quantity = int(request.data.get('quantity', 1))
+        result = CartService.add_item(customer_id, product_id, quantity)
+        if result:
+            return Response({'success': True, 'result': result})
+        return Response({'error': 'Failed to add to cart'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class CartItemView(APIView):
+    """PUT: Update cart item. DELETE: Remove cart item."""
+
+    @require_auth
+    def put(self, request, item_id):
+        customer_id = request.user_data['user_id']
+        quantity = int(request.data.get('quantity', 1))
+        result = CartService.update_item(customer_id, item_id, quantity)
+        if result:
+            return Response({'success': True, 'result': result})
+        return Response({'error': 'Failed to update cart item'}, status=status.HTTP_400_BAD_REQUEST)
+
+    @require_auth
+    def delete(self, request, item_id):
+        customer_id = request.user_data['user_id']
+        result = CartService.remove_item(customer_id, item_id)
+        if result:
+            return Response({'success': True, 'message': 'Item removed'})
+        return Response({'error': 'Failed to remove item'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Order APIs ─────────────────────────────────────────────
+
+class OrderListView(APIView):
+    """GET: List customer's orders. POST: Create order from cart."""
+
+    @require_auth
+    def get(self, request):
+        user = request.user_data
+        if user.get('role') in [ROLE_ADMIN, ROLE_STAFF]:
+            result = OrderService.get_all_orders()
         else:
-            messages.error(request, 'Xóa sách thất bại')
-        
-        return redirect('staff_dashboard')
+            result = OrderService.get_orders(user['user_id'])
 
+        orders = result.get('orders', []) if isinstance(result, dict) else result or []
+        return Response({'success': True, 'orders': orders})
 
-class StaffLogoutView(View):
-    """Staff logout"""
-    
-    def get(self, request):
-        if 'staff_id' in request.session:
-            del request.session['staff_id']
-        if 'staff' in request.session:
-            del request.session['staff']
-        messages.success(request, 'Bạn đã đăng xuất thành công.')
-        return redirect('staff_login')
-
-
-class StaffOrderListView(View):
-    """Staff view all orders"""
-
-    def get(self, request):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        orders_data = OrderService.get_all_orders() or {}
-        orders = orders_data.get('orders', []) if isinstance(orders_data, dict) else orders_data
-        if isinstance(orders, dict):
-            orders = []
-
-        status_filter = request.GET.get('status', '')
-        if status_filter:
-            orders = [o for o in orders if o.get('status') == status_filter]
-
-        context = {
-            'staff': staff,
-            'orders': orders,
-            'status_filter': status_filter,
+    @require_auth
+    def post(self, request):
+        customer_id = request.user_data['user_id']
+        order_data = {
+            'customer_id': customer_id,
+            'shipping_address': request.data.get('shipping_address', ''),
+            'shipping_method': request.data.get('shipping_method', 'STANDARD'),
+            'payment_method': request.data.get('payment_method', 'COD'),
+            'notes': request.data.get('notes', ''),
+            'recipient_name': request.data.get('recipient_name', ''),
+            'recipient_phone': request.data.get('recipient_phone', ''),
         }
-        return render(request, 'staff/orders.html', context)
+        result = OrderService.create_order(order_data)
+        if result and result.get('success'):
+            return Response(result, status=status.HTTP_201_CREATED)
+        return Response(result or {'error': 'Failed to create order'}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class StaffOrderDetailView(View):
-    """Staff view order detail and update status"""
+class OrderDetailView(APIView):
+    """GET: Order detail. PUT: Update order status (staff/admin)."""
 
+    @require_auth
     def get(self, request, order_id):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        order_data = OrderService.get_order(order_id)
-        order = order_data.get('order') if isinstance(order_data, dict) else order_data
-        if not order:
-            messages.error(request, 'Không tìm thấy đơn hàng')
-            return redirect('staff_orders')
+        result = OrderService.get_order(order_id)
+        if result:
+            return Response({'success': True, 'order': result.get('order', result)})
+        return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
 
-        payment_method = order.get('payment_method', 'COD').upper()
-        STATUS_LABELS = {
-            'CONFIRMED': {'label': 'Xác nhận', 'btn_class': 'btn-primary', 'icon': 'bi-check-lg'},
-            'SHIPPED': {'label': 'Đang giao hàng', 'btn_class': 'btn-info', 'icon': 'bi-truck'},
-            'DELIVERED': {'label': 'Đã nhận hàng', 'btn_class': 'btn-success', 'icon': 'bi-box-seam'},
-            'PAID': {'label': 'Đã thanh toán', 'btn_class': 'btn-success', 'icon': 'bi-cash-coin'},
-            'CANCELLED': {'label': 'Hủy đơn', 'btn_class': 'btn-danger', 'icon': 'bi-x-circle'},
+    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    def put(self, request, order_id):
+        new_status = request.data.get('status')
+        result = OrderService.update_order_status(order_id, new_status)
+        if result and result.get('success'):
+            return Response(result)
+        return Response(result or {'error': 'Failed to update order'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Review APIs ────────────────────────────────────────────
+
+class ProductReviewsView(APIView):
+    """GET: Get product reviews + my review for pre-fill. POST: Write/update review."""
+
+    def get(self, request, product_id):
+        reviews = CommentRateService.get_product_reviews(product_id) or []
+        rating_summary = CommentRateService.get_product_rating(product_id) or {}
+
+        # Normalise to list (guard against paginated response)
+        if isinstance(reviews, dict):
+            reviews = reviews.get('results', reviews.get('reviews', []))
+
+        # If user is authenticated, fetch their existing review for pre-fill
+        my_review = None
+        user = get_user_from_request(request)
+        if user and user.get('user_id'):
+            my_review = CommentRateService.get_my_review(product_id, user['user_id'])
+
+        return Response({
+            'success':   True,
+            'reviews':   reviews,
+            'rating':    rating_summary,
+            'my_review': my_review,   # None if user has not reviewed yet
+        })
+
+    @require_auth
+    def post(self, request, product_id):
+        user = request.user_data
+        review_data = {
+            'product_id':    product_id,
+            'customer_id':   user['user_id'],
+            'customer_name': user.get('name', 'Anonymous'),
+            'rating':        int(request.data.get('rating', 5)),
+            'title':         request.data.get('title', ''),
+            'content':       request.data.get('content', ''),
         }
-        if payment_method == 'BANK_TRANSFER':
-            allowed_transitions = {
-                'PAID': ['SHIPPED'],
-                'SHIPPED': ['DELIVERED'],
-                'DELIVERED': [],
-                'CANCELLED': [],
-            }
+        result = CommentRateService.create_review(review_data)
+        if result and 'error' not in result and 'detail' not in result:
+            return Response({'success': True, 'review': result})
+        detail = (result or {}).get('error') or (result or {}).get('detail') or 'Comment-rate service unavailable'
+        return Response({'error': 'Failed to create review', 'detail': detail},
+                        status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Recommendation APIs ────────────────────────────
+
+class PopularRecommendationsView(APIView):
+    """GET: Popular recommendations (public)."""
+
+    def get(self, request):
+        limit = int(request.query_params.get('limit', 8))
+        days = int(request.query_params.get('days', 30))
+        data = RecommenderService.get_popular_books(limit=limit, days=days) or {}
+        products = []
+        if isinstance(data, dict):
+            products = data.get('popular_products', data.get('popular_books', []))
+        return Response({'success': True, 'popular_products': products, 'popular_books': products})
+
+
+class CustomerRecommendationsView(APIView):
+    """GET: Personalized recommendations for authenticated user."""
+
+    @require_auth
+    def get(self, request, customer_id):
+        user = request.user_data
+        role = user.get('role')
+
+        # Customers can only fetch their own recommendation feed.
+        if role == ROLE_CUSTOMER and int(user.get('user_id', -1)) != int(customer_id):
+            return Response({'error': 'Permission denied'}, status=status.HTTP_403_FORBIDDEN)
+
+        limit = int(request.query_params.get('limit', 8))
+        data = RecommenderService.get_customer_recommendations(customer_id, limit=limit) or {}
+        books = data.get('recommendations', []) if isinstance(data, dict) else []
+        return Response({'success': True, 'recommendations': books})
+
+
+class SimilarRecommendationsView(APIView):
+    """GET: Similar products for a product (public)."""
+
+    def get(self, request, product_id):
+        limit = int(request.query_params.get('limit', 4))
+        data = RecommenderService.get_similar_products(product_id, limit=limit) or {}
+        products = []
+        if isinstance(data, dict):
+            products = data.get('similar_products', data.get('similar_books', []))
+        return Response({'success': True, 'similar_products': products, 'similar_books': products})
+
+
+class RecordProductViewEventView(APIView):
+    """POST: Record product view for recommendation feedback loop."""
+
+    def post(self, request):
+        product_id = request.data.get('product_id')
+        if not product_id:
+            return Response({'error': 'product_id is required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user = get_user_from_request(request)
+        customer_id = user.get('user_id') if user and user.get('role') == ROLE_CUSTOMER else None
+
+        result = RecommenderService.record_view(product_id=product_id, customer_id=customer_id)
+        if result and result.get('success'):
+            return Response({'success': True}, status=status.HTTP_201_CREATED)
+        return Response({'error': 'Failed to record view'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── Shipping APIs ──────────────────────────────────────────
+
+class ShippingMethodsView(APIView):
+    """GET: List shipping methods (public)."""
+
+    def get(self, request):
+        methods = ShipService.get_shipping_methods() or []
+        return Response({'success': True, 'methods': methods})
+
+
+class TrackOrderView(APIView):
+    """GET: Track shipment by tracking number or order number."""
+
+    def get(self, request):
+        query = request.query_params.get('tracking', '').strip()
+        if not query:
+            return Response({'error': 'Tracking number required'}, status=status.HTTP_400_BAD_REQUEST)
+
+        shipment = None
+        if query.upper().startswith('SHIP-'):
+            shipment = ShipService.track_shipment(query.upper())
+        elif query.upper().startswith('ORD-'):
+            from .services import OrderService as OS
+            order_data = OS.get_order(0)  # Try by number
+            shipment = ShipService.track_shipment(query)
         else:
-            allowed_transitions = {
-                'PENDING': ['CONFIRMED', 'CANCELLED'],
-                'CONFIRMED': ['SHIPPED', 'CANCELLED'],
-                'SHIPPED': ['DELIVERED'],
-                'DELIVERED': ['PAID'],
-                'PAID': [],
-                'CANCELLED': [],
-            }
-        current_status = order.get('status', 'PENDING')
-        next_statuses = [
-            {'status': s, **STATUS_LABELS.get(s, {'label': s, 'btn_class': 'btn-secondary', 'icon': 'bi-arrow-right'})}
-            for s in allowed_transitions.get(current_status, [])
-        ]
+            shipment = ShipService.track_shipment(query)
 
-        context = {
-            'staff': staff,
-            'order': order,
-            'next_statuses': next_statuses,
-            'payment_method': payment_method,
-        }
-        return render(request, 'staff/order_detail.html', context)
+        return Response({'success': True, 'shipment': shipment})
 
-    def post(self, request, order_id):
-        staff = request.session.get('staff')
-        if not staff:
-            return redirect('staff_login')
-        new_status = request.POST.get('status')
-        if new_status:
-            result = OrderService.update_order_status(order_id, new_status)
-            if result and result.get('success'):
-                messages.success(request, f'Trạng thái đơn hàng đã cập nhật thành {new_status}')
-            else:
-                messages.error(request, 'Cập nhật trạng thái thất bại')
-        return redirect('staff_order_detail', order_id=order_id)
+
+# ─── Profile APIs ───────────────────────────────────────────
+
+class ProfileView(APIView):
+    """GET: Get profile. PUT: Update profile."""
+
+    @require_auth
+    def get(self, request):
+        customer_id = request.user_data['user_id']
+        customer = CustomerService.get_customer(customer_id)
+        addresses = CustomerService.get_addresses(customer_id)
+        return Response({
+            'success': True,
+            'customer': customer.get('customer', customer) if isinstance(customer, dict) else customer,
+            'addresses': addresses,
+        })
+
+    @require_auth
+    def put(self, request):
+        customer_id = request.user_data['user_id']
+        result = CustomerService.update_customer(customer_id, request.data)
+        if result and result.get('success'):
+            # Re-issue access token so the updated name is reflected immediately
+            # without requiring the user to log out and log in again.
+            updated_customer = result.get('customer', {})
+            new_tokens = generate_tokens(updated_customer, ROLE_CUSTOMER)
+            return Response({
+                **result,
+                'access_token': new_tokens['access_token'],
+                'user': {
+                    'user_id':  updated_customer.get('id'),
+                    'email':    updated_customer.get('email'),
+                    'name':     updated_customer.get('name'),
+                    'phone':    updated_customer.get('phone'),
+                    'address':  updated_customer.get('address'),
+                    'role':     ROLE_CUSTOMER,
+                },
+            })
+        return Response(result or {'error': 'Update failed'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AddressListView(APIView):
+    """GET: List addresses. POST: Create address."""
+
+    @require_auth
+    def get(self, request):
+        customer_id = request.user_data['user_id']
+        addresses = CustomerService.get_addresses(customer_id)
+        return Response({'success': True, 'addresses': addresses})
+
+    @require_auth
+    def post(self, request):
+        customer_id = request.user_data['user_id']
+        result = CustomerService.create_address(customer_id, request.data)
+        if result and result.get('success'):
+            return Response(result, status=status.HTTP_201_CREATED)
+        return Response(result or {'error': 'Failed to create address'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class AddressDetailView(APIView):
+    """DELETE: Delete address. POST: Set default."""
+
+    @require_auth
+    def delete(self, request, address_id):
+        customer_id = request.user_data['user_id']
+        CustomerService.delete_address(customer_id, address_id)
+        return Response({'success': True, 'message': 'Address deleted'})
+
+    @require_auth
+    def post(self, request, address_id):
+        customer_id = request.user_data['user_id']
+        CustomerService.set_default_address(customer_id, address_id)
+        return Response({'success': True, 'message': 'Default address updated'})
+
+
+# ─── Admin APIs ─────────────────────────────────────────────
+
+class AdminCustomerListView(APIView):
+    """GET: List all customers (admin only)."""
+
+    @require_role(ROLE_ADMIN)
+    def get(self, request):
+        from .services import ServiceClient
+        result = ServiceClient.get(f"{CustomerService.BASE_URL}/api/customers/")
+        customers = result.get('customers', []) if isinstance(result, dict) else result or []
+        return Response({'success': True, 'customers': customers})
+
+
+# ─── Payment APIs ────────────────────────────────────────────
+
+class PaymentView(APIView):
+    """POST: Create a payment record (used for legacy orders without payment)."""
+
+    @require_auth
+    def post(self, request):
+        user = request.user_data
+        data = request.data
+        result = PayService.create_payment(
+            order_id=data.get('order_id'),
+            customer_id=data.get('customer_id', user.get('user_id')),
+            amount=data.get('amount'),
+        )
+        if result and result.get('success'):
+            return Response(result, status=status.HTTP_201_CREATED)
+        return Response(result or {'success': False, 'message': 'Failed to create payment'},
+                        status=status.HTTP_400_BAD_REQUEST)
+
+
+class PaymentByOrderView(APIView):
+    """GET: Get payment info for an order."""
+
+    @require_auth
+    def get(self, request, order_id):
+        result = PayService.get_payment_by_order(order_id)
+        if result and result.get('success'):
+            return Response(result)
+        return Response({'success': False, 'message': 'Payment not found'}, status=status.HTTP_404_NOT_FOUND)
+
+
+class ConfirmPaymentView(APIView):
+    """PUT: User confirms COD payment (order must be DELIVERED)."""
+
+    @require_auth
+    def put(self, request, payment_id):
+        result = PayService.confirm_payment(payment_id)
+        if result and result.get('success'):
+            # Also update order status to PAID
+            payment = result.get('payment', {})
+            order_id = payment.get('order_id')
+            if order_id:
+                OrderService.update_order_status(order_id, 'PAID')
+            return Response(result)
+        return Response(result or {'success': False, 'message': 'Failed'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class FailPaymentView(APIView):
+    """PUT: User cancels COD payment → payment FAILED, order CANCELLED."""
+
+    @require_auth
+    def put(self, request, payment_id):
+        result = PayService.fail_payment(payment_id)
+        if result and result.get('success'):
+            # Also update order status to CANCELLED
+            payment = result.get('payment', {})
+            order_id = payment.get('order_id')
+            if order_id:
+                OrderService.update_order_status(order_id, 'CANCELLED')
+            return Response(result)
+        return Response(result or {'success': False, 'message': 'Failed'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+# ─── AI APIs ────────────────────────────────────────────────
+class ChatbotView(APIView):
+    """POST: Proxy chatbot requests to RecommenderService."""
+
+    @require_auth
+    def post(self, request):
+        user = getattr(request, 'user_data', None) or get_user_from_request(request)
+        data = request.data.copy()
+        if data.get('message') and not data.get('query'):
+            data['query'] = data.get('message')
+        if data.get('session_id') in (None, ''):
+            data.pop('session_id', None)
+        if user and user.get('user_id'):
+            data['user_id'] = user['user_id']
+
+        result = RecommenderService.chatbot(data)
+        if result and result.get('response'):
+            return Response(result)
+        return Response(
+            result or {'error': 'Chatbot service timeout or unavailable'},
+            status=status.HTTP_504_GATEWAY_TIMEOUT
+        )
+

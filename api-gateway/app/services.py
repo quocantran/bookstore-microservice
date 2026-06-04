@@ -1,95 +1,170 @@
 """
-Service client for inter-service communication
+Service client for inter-service communication (REST API only).
+Uses a persistent requests.Session with connection pooling to avoid
+creating a new TCP socket on every inter-service HTTP call.
 """
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from django.conf import settings
 import logging
 
 logger = logging.getLogger(__name__)
 
 
+def _build_session() -> requests.Session:
+    """Create a session with connection pooling and no retries (fail fast)."""
+    session = requests.Session()
+    adapter = HTTPAdapter(
+        pool_connections=20,   # number of connection pools (one per host)
+        pool_maxsize=20,       # max connections per pool
+        max_retries=Retry(total=0),  # no retries — fail fast
+    )
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+    return session
+
+
+# Single shared session — reuses TCP connections across requests
+_session = _build_session()
+
+
 class ServiceClient:
-    """Client for communicating with microservices"""
-    
-    TIMEOUT = 30
-    
+    """Client for communicating with microservices via shared connection pool."""
+
+    TIMEOUT = 5
+
     @staticmethod
-    def get(url, params=None):
+    def get(url, params=None, timeout=None):
         try:
-            response = requests.get(url, params=params, timeout=ServiceClient.TIMEOUT)
-            return response.json() if response.status_code == 200 else None
+            response = _session.get(
+                url, params=params,
+                timeout=ServiceClient.TIMEOUT if timeout is None else timeout
+            )
+            if response.status_code == 200:
+                return response.json()
+            elif response.status_code == 404:
+                return None
+            else:
+                logger.error(f"GET {url} returned {response.status_code}")
+                return None
         except requests.RequestException as e:
             logger.error(f"GET {url} failed: {e}")
             return None
-    
+
     @staticmethod
-    def post(url, data=None):
+    def post(url, data=None, headers=None, timeout=None):
         try:
-            response = requests.post(url, json=data, timeout=ServiceClient.TIMEOUT)
+            response = _session.post(
+                url, json=data, headers=headers,
+                timeout=ServiceClient.TIMEOUT if timeout is None else timeout
+            )
             if response.status_code in [200, 201]:
                 return response.json()
             else:
                 logger.error(f"POST {url} returned {response.status_code}: {response.text}")
-                return None
+                try:
+                    return response.json()
+                except Exception:
+                    return None
         except requests.RequestException as e:
             logger.error(f"POST {url} failed: {e}")
             return None
-    
+
     @staticmethod
-    def put(url, data=None):
+    def put(url, data=None, headers=None, timeout=None):
         try:
-            response = requests.put(url, json=data, timeout=ServiceClient.TIMEOUT)
-            return response.json() if response.status_code == 200 else None
+            response = _session.put(
+                url, json=data, headers=headers,
+                timeout=ServiceClient.TIMEOUT if timeout is None else timeout
+            )
+            if response.status_code == 200:
+                return response.json()
+            else:
+                try:
+                    return response.json()
+                except Exception:
+                    return None
         except requests.RequestException as e:
             logger.error(f"PUT {url} failed: {e}")
             return None
-    
+
     @staticmethod
-    def delete(url):
+    def delete(url, headers=None, timeout=None):
         try:
-            response = requests.delete(url, timeout=ServiceClient.TIMEOUT)
+            response = _session.delete(
+                url, headers=headers,
+                timeout=ServiceClient.TIMEOUT if timeout is None else timeout
+            )
             return response.status_code in [200, 204]
         except requests.RequestException as e:
             logger.error(f"DELETE {url} failed: {e}")
             return False
 
 
-class BookService:
-    BASE_URL = getattr(settings, 'BOOK_SERVICE_URL', 'http://book-service:8000')
-    
+class ProductService:
+    BASE_URL = getattr(settings, 'PRODUCT_SERVICE_URL', 'http://127.0.0.1:8004')
+
     @classmethod
-    def get_books(cls, search=None, category=None):
-        params = {}
-        if search:
-            params['search'] = search
-        if category:
-            params['category'] = category
-        result = ServiceClient.get(f"{cls.BASE_URL}/api/books/", params)
+    def get_products(cls, params=None):
+        result = ServiceClient.get(f"{cls.BASE_URL}/api/products/", params)
         if isinstance(result, list):
             return result
         if result and 'results' in result:
             return result['results']
         return result or []
-    
+
     @classmethod
-    def get_book(cls, book_id):
-        return ServiceClient.get(f"{cls.BASE_URL}/api/books/{book_id}/")
+    def get_product(cls, product_id):
+        return ServiceClient.get(f"{cls.BASE_URL}/api/products/{product_id}/")
+
+    @classmethod
+    def create_product(cls, data):
+        return ServiceClient.post(f"{cls.BASE_URL}/api/products/", data)
+
+    @classmethod
+    def update_product(cls, product_id, data):
+        return ServiceClient.put(f"{cls.BASE_URL}/api/products/{product_id}/", data)
+
+    @classmethod
+    def delete_product(cls, product_id):
+        return ServiceClient.delete(f"{cls.BASE_URL}/api/products/{product_id}/")
+
+    @classmethod
+    def get_categories(cls, params=None):
+        result = ServiceClient.get(f"{cls.BASE_URL}/api/categories/", params)
+        if result and 'categories' in result:
+            return result['categories']
+        if isinstance(result, list):
+            return result
+        return result or []
+
+    @classmethod
+    def create_category(cls, data):
+        return ServiceClient.post(f"{cls.BASE_URL}/api/categories/", data)
+
+    @classmethod
+    def update_category(cls, category_id, data):
+        return ServiceClient.put(f"{cls.BASE_URL}/api/categories/{category_id}/", data)
+
+    @classmethod
+    def delete_category(cls, category_id):
+        return ServiceClient.delete(f"{cls.BASE_URL}/api/categories/{category_id}/")
 
 
 class CustomerService:
     BASE_URL = getattr(settings, 'CUSTOMER_SERVICE_URL', 'http://customer-service:8000')
-    
+
     @classmethod
     def register(cls, data):
         return ServiceClient.post(f"{cls.BASE_URL}/api/customers/", data)
-    
+
     @classmethod
     def login(cls, email, password):
         return ServiceClient.post(f"{cls.BASE_URL}/api/login/", {
-            'email': email,
-            'password': password
+            'email': email, 'password': password
         })
-    
+
     @classmethod
     def get_customer(cls, customer_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/customers/{customer_id}/")
@@ -110,10 +185,6 @@ class CustomerService:
         return ServiceClient.post(f"{cls.BASE_URL}/api/customers/{customer_id}/addresses/", data)
 
     @classmethod
-    def update_address(cls, customer_id, address_id, data):
-        return ServiceClient.put(f"{cls.BASE_URL}/api/customers/{customer_id}/addresses/{address_id}/", data)
-
-    @classmethod
     def delete_address(cls, customer_id, address_id):
         return ServiceClient.delete(f"{cls.BASE_URL}/api/customers/{customer_id}/addresses/{address_id}/")
 
@@ -124,28 +195,23 @@ class CustomerService:
 
 class CartService:
     BASE_URL = getattr(settings, 'CART_SERVICE_URL', 'http://cart-service:8000')
-    
-    @classmethod
-    def get_cart(cls, customer_id):
-        return ServiceClient.get(f"{cls.BASE_URL}/api/carts/{customer_id}/")
-    
+
     @classmethod
     def get_cart_summary(cls, customer_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/carts/{customer_id}/summary/")
-    
+
     @classmethod
-    def add_item(cls, customer_id, book_id, quantity=1):
+    def add_item(cls, customer_id, product_id, quantity=1):
         return ServiceClient.post(f"{cls.BASE_URL}/api/carts/{customer_id}/items/", {
-            'book_id': book_id,
-            'quantity': quantity
+            'product_id': product_id, 'quantity': quantity
         })
-    
+
     @classmethod
     def update_item(cls, customer_id, item_id, quantity):
         return ServiceClient.put(f"{cls.BASE_URL}/api/carts/{customer_id}/items/{item_id}/", {
             'quantity': quantity
         })
-    
+
     @classmethod
     def remove_item(cls, customer_id, item_id):
         return ServiceClient.delete(f"{cls.BASE_URL}/api/carts/{customer_id}/items/{item_id}/")
@@ -153,22 +219,18 @@ class CartService:
 
 class OrderService:
     BASE_URL = getattr(settings, 'ORDER_SERVICE_URL', 'http://order-service:8000')
-    
+
     @classmethod
     def create_order(cls, data):
         return ServiceClient.post(f"{cls.BASE_URL}/api/orders/", data)
-    
+
     @classmethod
     def get_orders(cls, customer_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/customers/{customer_id}/orders/")
-    
+
     @classmethod
     def get_order(cls, order_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/orders/{order_id}/")
-
-    @classmethod
-    def get_order_by_number(cls, order_number):
-        return ServiceClient.get(f"{cls.BASE_URL}/api/orders/number/{order_number}/")
 
     @classmethod
     def get_all_orders(cls):
@@ -181,80 +243,38 @@ class OrderService:
 
 class CommentRateService:
     BASE_URL = getattr(settings, 'COMMENT_RATE_SERVICE_URL', 'http://comment-rate-service:8000')
-    
+
     @classmethod
-    def get_book_reviews(cls, book_id):
-        return ServiceClient.get(f"{cls.BASE_URL}/api/books/{book_id}/comments/")
-    
+    def get_product_reviews(cls, product_id):
+        """List all reviews for a product."""
+        return ServiceClient.get(f"{cls.BASE_URL}/api/reviews/", params={'product_id': product_id})
+
     @classmethod
-    def get_book_rating(cls, book_id):
-        return ServiceClient.get(f"{cls.BASE_URL}/api/books/{book_id}/rating-summary/")
-    
+    def get_product_rating(cls, product_id):
+        """Aggregated rating summary (average, distribution, total)."""
+        return ServiceClient.get(f"{cls.BASE_URL}/api/reviews/summary/{product_id}/")
+
+    @classmethod
+    def get_my_review(cls, product_id, customer_id):
+        """Fetch the customer's existing review for a product (for pre-fill). Returns None if not found."""
+        return ServiceClient.get(
+            f"{cls.BASE_URL}/api/reviews/my/",
+            params={'product_id': product_id, 'customer_id': customer_id}
+        )
+
     @classmethod
     def create_review(cls, data):
+        """Create or update a review (upsert by product_id + customer_id)."""
         return ServiceClient.post(f"{cls.BASE_URL}/api/reviews/", data)
-
-
-class RecommenderService:
-    BASE_URL = getattr(settings, 'RECOMMENDER_SERVICE_URL', 'http://recommender-service:8000')
-    
-    @classmethod
-    def get_recommendations(cls, customer_id, limit=6):
-        return ServiceClient.get(
-            f"{cls.BASE_URL}/api/recommendations/customer/{customer_id}/",
-            params={'limit': limit}
-        )
-    
-    @classmethod
-    def get_similar_books(cls, book_id, limit=4):
-        return ServiceClient.get(
-            f"{cls.BASE_URL}/api/recommendations/book/{book_id}/similar/",
-            params={'limit': limit}
-        )
-    
-    @classmethod
-    def get_popular_books(cls, limit=6):
-        return ServiceClient.get(
-            f"{cls.BASE_URL}/api/recommendations/popular/",
-            params={'limit': limit}
-        )
-
-    @classmethod
-    def record_purchase(cls, customer_id, book_id, order_id):
-        return ServiceClient.post(f"{cls.BASE_URL}/api/recommendations/record-purchase/", {
-            'customer_id': customer_id,
-            'book_id': book_id,
-            'order_id': order_id,
-        })
-
-    @classmethod
-    def record_view(cls, book_id, customer_id=None):
-        data = {'book_id': book_id}
-        if customer_id:
-            data['customer_id'] = customer_id
-        return ServiceClient.post(f"{cls.BASE_URL}/api/recommendations/record-view/", data)
-
-
-class PayService:
-    BASE_URL = getattr(settings, 'PAY_SERVICE_URL', 'http://pay-service:8000')
-    
-    @classmethod
-    def get_payment_methods(cls):
-        result = ServiceClient.get(f"{cls.BASE_URL}/api/payment-methods/")
-        if isinstance(result, list):
-            return result
-        if result and 'results' in result:
-            return result['results']
-        return result or []
 
 
 class ShipService:
     BASE_URL = getattr(settings, 'SHIP_SERVICE_URL', 'http://ship-service:8000')
-    
+
     @classmethod
     def get_shipping_methods(cls):
         return ServiceClient.get(f"{cls.BASE_URL}/api/shipping-methods/")
-    
+
     @classmethod
     def track_shipment(cls, tracking_number):
         return ServiceClient.get(f"{cls.BASE_URL}/api/shipments/tracking/{tracking_number}/")
@@ -266,63 +286,76 @@ class ShipService:
 
 class StaffService:
     BASE_URL = getattr(settings, 'STAFF_SERVICE_URL', 'http://staff-service:8000')
-    
+
     @classmethod
     def login(cls, email, password):
         return ServiceClient.post(f"{cls.BASE_URL}/api/login/", {
-            'email': email,
-            'password': password
+            'email': email, 'password': password
         })
-    
+
     @classmethod
-    def create_book(cls, data, staff_id):
-        book_data = dict(data)
-        book_data['staff_id'] = staff_id
-        try:
-            response = requests.post(
-                f"{cls.BASE_URL}/api/books/",
-                json=book_data,
-                timeout=30
-            )
-            return response.json() if response.status_code in [200, 201] else None
-        except requests.RequestException:
-            return None
-    
-    @classmethod
-    def update_book(cls, book_id, data, staff_id):
-        book_data = dict(data)
-        book_data['staff_id'] = staff_id
-        try:
-            response = requests.put(
-                f"{cls.BASE_URL}/api/books/{book_id}/",
-                json=book_data,
-                timeout=30
-            )
-            return response.json() if response.status_code == 200 else None
-        except requests.RequestException:
-            return None
-    
-    @classmethod
-    def delete_book(cls, book_id, staff_id):
-        try:
-            response = requests.delete(
-                f"{cls.BASE_URL}/api/books/{book_id}/",
-                params={'staff_id': staff_id},
-                timeout=30
-            )
-            return response.status_code in [200, 204]
-        except requests.RequestException:
-            return False
+    def get_staff(cls, staff_id):
+        return ServiceClient.get(f"{cls.BASE_URL}/api/staff/{staff_id}/")
 
 
-class CatalogService:
-    BASE_URL = getattr(settings, 'CATALOG_SERVICE_URL', 'http://catalog-service:8000')
-    
+class PayService:
+    BASE_URL = getattr(settings, 'PAY_SERVICE_URL', 'http://pay-service:8008')
+
     @classmethod
-    def get_categories(cls):
-        result = ServiceClient.get(f"{cls.BASE_URL}/api/categories/")
-        if result and 'categories' in result:
-            return result['categories']
-        if isinstance(result, list):
-            return result
-        return result or []
+    def create_payment(cls, order_id, customer_id, amount):
+        return ServiceClient.post(f"{cls.BASE_URL}/api/payments/", {
+            'order_id': order_id,
+            'customer_id': customer_id,
+            'method': 'COD',
+            'amount': str(amount),
+        })
+
+    @classmethod
+    def get_payment_by_order(cls, order_id):
+        return ServiceClient.get(f"{cls.BASE_URL}/api/payments/order/{order_id}/")
+
+    @classmethod
+    def confirm_payment(cls, payment_id):
+        return ServiceClient.put(f"{cls.BASE_URL}/api/payments/{payment_id}/confirm/")
+
+    @classmethod
+    def fail_payment(cls, payment_id):
+        return ServiceClient.put(f"{cls.BASE_URL}/api/payments/{payment_id}/fail/")
+
+
+class RecommenderService:
+    BASE_URL = getattr(settings, 'RECOMMENDER_SERVICE_URL', 'http://recommender-service:8011')
+
+    @classmethod
+    def get_customer_recommendations(cls, customer_id, limit=8):
+        return ServiceClient.get(
+            f"{cls.BASE_URL}/api/recommendations/customer/{customer_id}/",
+            params={'limit': limit}
+        )
+
+    @classmethod
+    def get_similar_products(cls, product_id, limit=4):
+        return ServiceClient.get(
+            f"{cls.BASE_URL}/api/recommendations/products/{product_id}/similar/",
+            params={'limit': limit}
+        )
+
+    @classmethod
+    def get_popular_books(cls, limit=8, days=30):
+        return ServiceClient.get(
+            f"{cls.BASE_URL}/api/recommendations/popular/",
+            params={'limit': limit, 'days': days}
+        )
+
+    @classmethod
+    def record_view(cls, product_id, customer_id=None):
+        payload = {'product_id': product_id}
+        if customer_id is not None:
+            payload['customer_id'] = customer_id
+        return ServiceClient.post(f"{cls.BASE_URL}/api/recommendations/record-view/", payload)
+
+    @classmethod
+    def chatbot(cls, data):
+        # Chatbot can take longer on first request (model/index lazy load), so use longer timeout.
+        return ServiceClient.post(f"{cls.BASE_URL}/api/ai/chatbot/", data, timeout=30)
+

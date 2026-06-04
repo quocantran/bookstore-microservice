@@ -1,6 +1,8 @@
 django>=4.2
 djangorestframework>=3.14
-mysqlclient>=2.2
+psycopg2-binary>=2.9
 requests>=2.31
 django-cors-headers>=4.3
 drf-yasg>=1.21
+
+waitress>=3.0

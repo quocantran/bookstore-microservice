@@ -1,15 +1,20 @@
 """
 Django settings for api-gateway project.
+Pure REST API Gateway with JWT authentication.
 """
 
 import os
 from pathlib import Path
+from datetime import timedelta
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-api-gateway-secret-key')
+JWT_SECRET_KEY = os.environ.get('JWT_SECRET_KEY', 'ecommerce-jwt-super-secret-key-2024')
+JWT_ACCESS_TOKEN_LIFETIME = timedelta(hours=24)
+JWT_REFRESH_TOKEN_LIFETIME = timedelta(days=7)
 
-DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
+DEBUG = False
 
 ALLOWED_HOSTS = ['*']
 
@@ -21,17 +26,14 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'corsheaders',
+    'rest_framework',
     'app',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -40,7 +42,7 @@ ROOT_URLCONF = 'gateway.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [BASE_DIR / 'templates'],
+        'DIRS': [],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [
@@ -58,6 +60,7 @@ WSGI_APPLICATION = 'gateway.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
+        'CONN_MAX_AGE': 60,
         'NAME': BASE_DIR / 'db.sqlite3',
     }
 }
@@ -70,31 +73,40 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
-STATICFILES_DIRS = [BASE_DIR / 'static']
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = [
+    'accept',
+    'accept-encoding',
+    'authorization',
+    'content-type',
+    'dnt',
+    'origin',
+    'user-agent',
+    'x-csrftoken',
+    'x-requested-with',
+]
+
+REST_FRAMEWORK = {
+    'DEFAULT_RENDERER_CLASSES': ['rest_framework.renderers.JSONRenderer'],
+    'DEFAULT_PARSER_CLASSES': ['rest_framework.parsers.JSONParser'],
+}
 
 # Microservice URLs
-# ─────────────────────────────────────────────────────────
-# Switch mode:
-#   Local  (run_all.py)  → USE_DOCKER=false  (default)
-#   Docker (docker-compose) → USE_DOCKER=true
-# ─────────────────────────────────────────────────────────
 _DOCKER = os.environ.get('USE_DOCKER', 'false').lower() in ('true', '1')
 
 def _svc_url(docker_host, local_port):
-    """Return Docker internal hostname or localhost URL based on USE_DOCKER."""
     if _DOCKER:
         return os.environ.get(docker_host.upper().replace('-', '_') + '_SERVICE_URL',
                               f'http://{docker_host}:8000')
-    return f'http://localhost:{local_port}'
+    return f'http://127.0.0.1:{local_port}'
 
 CUSTOMER_SERVICE_URL     = os.environ.get('CUSTOMER_SERVICE_URL',     _svc_url('customer-service',      8001))
 STAFF_SERVICE_URL        = os.environ.get('STAFF_SERVICE_URL',        _svc_url('staff-service',         8002))
-BOOK_SERVICE_URL         = os.environ.get('BOOK_SERVICE_URL',         _svc_url('book-service',          8004))
-CATALOG_SERVICE_URL      = os.environ.get('CATALOG_SERVICE_URL',      _svc_url('catalog-service',       8005))
+PRODUCT_SERVICE_URL      = os.environ.get('PRODUCT_SERVICE_URL',      _svc_url('product-service',       8004))
 CART_SERVICE_URL         = os.environ.get('CART_SERVICE_URL',         _svc_url('cart-service',          8006))
 ORDER_SERVICE_URL        = os.environ.get('ORDER_SERVICE_URL',        _svc_url('order-service',         8007))
 PAY_SERVICE_URL          = os.environ.get('PAY_SERVICE_URL',          _svc_url('pay-service',           8008))

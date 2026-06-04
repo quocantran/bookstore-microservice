@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: comment-rate-service
+  labels:
+    app: comment-rate-service
+spec:
+  ports:
+  - port: 8000
+    targetPort: 8000
+  selector:
+    app: comment-rate-service
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: comment-rate-service
+  labels:
+    app: comment-rate-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: comment-rate-service
+  template:
+    metadata:
+      labels:
+        app: comment-rate-service
+    spec:
+      containers:
+      - name: comment-rate-service
+        image: myregistry/comment-rate-service:latest
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secrets

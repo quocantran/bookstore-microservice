@@ -1,0 +1,95 @@
+# ============================================================
+#  docker-compose.kafka.yml
+#  Chạy riêng Kafka + Debezium + Kafka UI cho chế độ LOCAL
+#  Usage: docker compose -f docker-compose.kafka.yml up -d
+#  Django services chạy trên host bằng python run_all.py
+# ============================================================
+
+services:
+  # ── Kafka (KRaft mode — no Zookeeper) ───────────────────────
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: ecommerce-kafka
+    hostname: kafka
+    ports:
+      - '9092:9092'
+      - '9094:9094'
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CLUSTER_ID: EcommerceBookstoreCluster01
+      KAFKA_LOG_RETENTION_MS: 604800000
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: '-Xms256M -Xmx512M'
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - kafka-net
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'nc -z localhost 9092']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Kafka UI ────────────────────────────────────────────────
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: ecommerce-kafka-ui
+    ports:
+      - '8099:8080'
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: 'ecommerce-bookstore'
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'kafka:9092'
+      DYNAMIC_CONFIG_ENABLED: 'true'
+    networks:
+      - kafka-net
+
+  # ── Debezium Connect ───────────────────────────────────────
+  debezium:
+    image: debezium/connect:2.5
+    container_name: ecommerce-debezium
+    hostname: debezium
+    ports:
+      - '8083:8083'
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: debezium-ecommerce-group
+      CONFIG_STORAGE_TOPIC: _debezium_ecommerce_configs
+      OFFSET_STORAGE_TOPIC: _debezium_ecommerce_offsets
+      STATUS_STORAGE_TOPIC: _debezium_ecommerce_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: 'false'
+      VALUE_CONVERTER_SCHEMAS_ENABLE: 'false'
+      CONNECT_REST_ADVERTISED_HOST_NAME: debezium
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - kafka-net
+    # Cho phép Debezium kết nối đến PostgreSQL trên host machine
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+networks:
+  kafka-net:
+    driver: bridge
+
+volumes:
+  kafka_data:

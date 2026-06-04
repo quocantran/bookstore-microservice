@@ -9,7 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-comment-rate-service-secret-key')
 
-DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
+DEBUG = False
 
 ALLOWED_HOSTS = ['*']
 
@@ -28,12 +28,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -57,15 +53,16 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'comment_rate_service.wsgi.application'
 
+# PostgreSQL — use PG_* env vars locally; Docker compose overrides DB_HOST/DB_PORT directly
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.mysql',
+        'ENGINE': 'django.db.backends.postgresql',
         'NAME': os.environ.get('DB_NAME', 'bookstore_comment_rate'),
-        'USER': os.environ.get('DB_USER', 'root'),
-        'PASSWORD': os.environ.get('DB_PASSWORD', 'Ta0936896668'),
-        'HOST': os.environ.get('DB_HOST', 'localhost'),
-        'PORT': os.environ.get('DB_PORT', '3306'),
-        'OPTIONS': {'charset': 'utf8mb4'},
+        'USER': os.environ.get('DB_USER', os.environ.get('PG_USER', 'postgres')),
+        'PASSWORD': os.environ.get('DB_PASSWORD', os.environ.get('PG_PASSWORD', 'bookstore2024')),
+        'HOST': os.environ.get('DB_HOST', os.environ.get('PG_HOST', '127.0.0.1')),
+        'PORT': os.environ.get('DB_PORT', os.environ.get('PG_PORT', '5432')),
+        'CONN_MAX_AGE': 60,
     }
 }
 
@@ -104,7 +101,7 @@ _DOCKER = os.environ.get('USE_DOCKER', 'false').lower() in ('true', '1')
 def _svc_url(docker_host, local_port):
     if _DOCKER:
         return f'http://{docker_host}:8000'
-    return f'http://localhost:{local_port}'
+    return f'http://127.0.0.1:{local_port}'
 
-BOOK_SERVICE_URL = os.environ.get('BOOK_SERVICE_URL', _svc_url('book-service', 8004))
+PRODUCT_SERVICE_URL = os.environ.get('PRODUCT_SERVICE_URL', _svc_url('product-service', 8004))
 CUSTOMER_SERVICE_URL = os.environ.get('CUSTOMER_SERVICE_URL', _svc_url('customer-service', 8001))

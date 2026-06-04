@@ -11,8 +11,8 @@ schema_view = get_schema_view(
     openapi.Info(
         title="Recommender Service API",
         default_version='v1',
-        description="API for book recommendations in BookStore",
-        contact=openapi.Contact(email="support@bookstore.com"),
+        description="API for product recommendations in E-Commerce Microservice",
+        contact=openapi.Contact(email="support@ecommerce.com"),
     ),
     public=True,
     permission_classes=(permissions.AllowAny,),

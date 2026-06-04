@@ -1,0 +1,92 @@
+{
+  "num_products": 30,
+  "product_to_idx": {
+    "1": 1,
+    "2": 2,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "6": 6,
+    "7": 7,
+    "8": 8,
+    "9": 9,
+    "10": 10,
+    "11": 11,
+    "12": 12,
+    "13": 13,
+    "14": 14,
+    "15": 15,
+    "16": 16,
+    "17": 17,
+    "18": 18,
+    "19": 19,
+    "20": 20,
+    "21": 21,
+    "22": 22,
+    "23": 23,
+    "24": 24,
+    "25": 25,
+    "26": 26,
+    "27": 27,
+    "28": 28,
+    "29": 29,
+    "30": 30
+  },
+  "seq_len": 10,
+  "architecture": "lstm",
+  "best_model": "lstm",
+  "epochs": 50,
+  "training_config": {
+    "lr": 0.001,
+    "batch_size": 32,
+    "patience": 7,
+    "label_smoothing": 0.1,
+    "weight_decay": 0.0001,
+    "grad_clip": 1.0
+  },
+  "benchmark": {
+    "lstm": {
+      "val_acc_best": 0.0758928582072258,
+      "val_loss_best": 3.410814563433329,
+      "test_acc": 0.109375,
+      "test_loss": 3.303496797879537,
+      "hitrate@5": 0.3333333333333333,
+      "hitrate@10": 0.515625,
+      "ndcg@5": 0.2256676529844602,
+      "ndcg@10": 0.2843974481026332,
+      "epochs_trained": 16,
+      "early_stopped": true
+    },
+    "gru": {
+      "val_acc_best": 0.0758928582072258,
+      "val_loss_best": 3.380433360735575,
+      "test_acc": 0.11458333333333333,
+      "test_loss": 3.34558367729187,
+      "hitrate@5": 0.3177083333333333,
+      "hitrate@10": 0.484375,
+      "ndcg@5": 0.2222215955456098,
+      "ndcg@10": 0.2748673732082049,
+      "epochs_trained": 15,
+      "early_stopped": true
+    },
+    "transformer": {
+      "val_acc_best": 0.08630952487389247,
+      "val_loss_best": 3.476029316584269,
+      "test_acc": 0.08333333333333333,
+      "test_loss": 3.489487648010254,
+      "hitrate@5": 0.2864583333333333,
+      "hitrate@10": 0.4114583333333333,
+      "ndcg@5": 0.1781694603463014,
+      "ndcg@10": 0.21887164314587912,
+      "epochs_trained": 20,
+      "early_stopped": true
+    }
+  },
+  "num_sequences": 1115,
+  "split": {
+    "train": 780,
+    "val": 167,
+    "test": 168
+  },
+  "report_dir": "/app/ai_models/reports"
+}

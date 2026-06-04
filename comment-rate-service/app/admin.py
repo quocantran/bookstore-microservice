@@ -1,7 +1,4 @@
 from django.contrib import admin
-from .models import Rating, Comment, CommentReply, HelpfulVote
+from .models import Review
 
-admin.site.register(Rating)
-admin.site.register(Comment)
-admin.site.register(CommentReply)
-admin.site.register(HelpfulVote)
+admin.site.register(Review)

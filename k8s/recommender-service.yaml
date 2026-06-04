@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: recommender-service
+  labels:
+    app: recommender-service
+spec:
+  ports:
+  - port: 8000
+    targetPort: 8000
+  selector:
+    app: recommender-service
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommender-service
+  labels:
+    app: recommender-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recommender-service
+  template:
+    metadata:
+      labels:
+        app: recommender-service
+    spec:
+      containers:
+      - name: recommender-service
+        image: myregistry/recommender-service:latest
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secrets

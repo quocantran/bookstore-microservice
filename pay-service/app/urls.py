@@ -1,17 +1,9 @@
-from django.urls import path, include
-from rest_framework.routers import DefaultRouter
+from django.urls import path
 from . import views
 
-router = DefaultRouter()
-router.register('payment-methods', views.PaymentMethodViewSet)
-router.register('payments', views.PaymentViewSet)
-router.register('refunds', views.RefundViewSet)
-
 urlpatterns = [
-    path('', include(router.urls)),
-    path('process-payment/', views.ProcessPaymentView.as_view(), name='process-payment'),
-    path('request-refund/', views.RequestRefundView.as_view(), name='request-refund'),
-    path('status/<str:transaction_id>/', views.PaymentStatusView.as_view(), name='payment-status'),
-    path('orders/<int:order_id>/payments/', views.OrderPaymentHistoryView.as_view(), name='order-payments'),
-    path('customers/<int:customer_id>/payments/', views.CustomerPaymentsView.as_view(), name='customer-payments'),
+    path('payments/', views.CreatePaymentView.as_view(), name='create-payment'),
+    path('payments/order/<int:order_id>/', views.PaymentByOrderView.as_view(), name='payment-by-order'),
+    path('payments/<int:pk>/confirm/', views.ConfirmPaymentView.as_view(), name='confirm-payment'),
+    path('payments/<int:pk>/fail/', views.FailPaymentView.as_view(), name='fail-payment'),
 ]

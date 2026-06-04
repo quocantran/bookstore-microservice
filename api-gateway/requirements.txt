@@ -1,3 +1,7 @@
+django>=4.2
 djangorestframework>=3.14
-requests>=2.31
-django-cors-headers>=4.3
+django-cors-headers
+requests
+PyJWT>=2.8
+
+waitress>=3.0

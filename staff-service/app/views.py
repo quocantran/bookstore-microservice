@@ -12,7 +12,7 @@ from .serializers import StaffSerializer, StaffCreateSerializer, LoginSerializer
 
 class StaffListCreate(APIView):
     """API view for listing and creating staff."""
-    
+
     @swagger_auto_schema(
         operation_description="Get list of all staff",
         responses={200: StaffSerializer(many=True)}
@@ -22,7 +22,7 @@ class StaffListCreate(APIView):
         staff = Staff.objects.all()
         serializer = StaffSerializer(staff, many=True)
         return Response(serializer.data)
-    
+
     @swagger_auto_schema(
         operation_description="Create a new staff member",
         request_body=StaffCreateSerializer,
@@ -39,14 +39,14 @@ class StaffListCreate(APIView):
 
 class StaffDetail(APIView):
     """API view for staff detail operations."""
-    
+
     def get_object(self, pk):
         """Get staff by primary key."""
         try:
             return Staff.objects.get(pk=pk)
         except Staff.DoesNotExist:
             return None
-    
+
     @swagger_auto_schema(
         operation_description="Get staff by ID",
         responses={200: StaffSerializer, 404: 'Not found'}
@@ -58,7 +58,7 @@ class StaffDetail(APIView):
             return Response({'error': 'Staff not found'}, status=status.HTTP_404_NOT_FOUND)
         serializer = StaffSerializer(staff)
         return Response(serializer.data)
-    
+
     @swagger_auto_schema(
         operation_description="Update staff by ID",
         request_body=StaffCreateSerializer,
@@ -74,7 +74,7 @@ class StaffDetail(APIView):
             staff = serializer.save()
             return Response(StaffSerializer(staff).data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-    
+
     @swagger_auto_schema(
         operation_description="Delete staff by ID",
         responses={204: 'No content', 404: 'Not found'}
@@ -90,7 +90,7 @@ class StaffDetail(APIView):
 
 class StaffLogin(APIView):
     """API view for staff login."""
-    
+
     @swagger_auto_schema(
         operation_description="Staff login",
         request_body=LoginSerializer,
@@ -110,7 +110,7 @@ class StaffLogin(APIView):
 
 class StaffValidate(APIView):
     """API view to validate if staff exists and is active."""
-    
+
     @swagger_auto_schema(
         operation_description="Validate staff exists and is active",
         responses={200: openapi.Response('Staff is valid'), 404: 'Staff not found or inactive'}
@@ -135,36 +135,36 @@ class StaffValidate(APIView):
             )
 
 
-class StaffManageBook(APIView):
-    """API view for staff to manage books via book-service."""
-    
-    def get_book_service_url(self, book_id=None):
-        """Get the book service URL."""
-        base_url = settings.BOOK_SERVICE_URL.rstrip('/')
-        if book_id:
-            return f"{base_url}/api/books/{book_id}/"
-        return f"{base_url}/api/books/"
-    
+class StaffManageProduct(APIView):
+    """API view for staff to manage products via product-service (book-service)."""
+
+    def get_product_service_url(self, product_id=None):
+        """Get the product service URL."""
+        base_url = settings.PRODUCT_SERVICE_URL.rstrip('/')
+        if product_id:
+            return f"{base_url}/api/products/{product_id}/"
+        return f"{base_url}/api/products/"
+
     @swagger_auto_schema(
-        operation_description="Create a new book via book-service",
+        operation_description="Create a new product via product-service",
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT,
             properties={
                 'staff_id': openapi.Schema(type=openapi.TYPE_INTEGER, description='Staff ID'),
-                'title': openapi.Schema(type=openapi.TYPE_STRING, description='Book title'),
-                'author': openapi.Schema(type=openapi.TYPE_STRING, description='Book author'),
-                'isbn': openapi.Schema(type=openapi.TYPE_STRING, description='Book ISBN'),
-                'price': openapi.Schema(type=openapi.TYPE_NUMBER, description='Book price'),
-                'quantity': openapi.Schema(type=openapi.TYPE_INTEGER, description='Book quantity'),
+                'name': openapi.Schema(type=openapi.TYPE_STRING, description='Product name'),
+                'price': openapi.Schema(type=openapi.TYPE_NUMBER, description='Product price'),
+                'stock': openapi.Schema(type=openapi.TYPE_INTEGER, description='Product stock'),
+                'category_id': openapi.Schema(type=openapi.TYPE_INTEGER, description='Category ID'),
+                'description': openapi.Schema(type=openapi.TYPE_STRING, description='Product description'),
             },
-            required=['staff_id', 'title', 'author']
+            required=['staff_id', 'name', 'price', 'category_id']
         ),
-        responses={201: 'Book created', 400: 'Bad request', 403: 'Forbidden', 500: 'Service error'}
+        responses={201: 'Product created', 400: 'Bad request', 403: 'Forbidden', 500: 'Service error'}
     )
     def post(self, request):
-        """Create a new book via book-service."""
+        """Create a new product via product-service."""
         staff_id = request.data.get('staff_id')
-        
+
         # Validate staff
         try:
             staff = Staff.objects.get(pk=staff_id)
@@ -178,44 +178,42 @@ class StaffManageBook(APIView):
                 {'error': 'Staff not found'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        
-        # Prepare book data (exclude staff_id)
-        book_data = {k: v for k, v in request.data.items() if k != 'staff_id'}
-        
+
+        # Prepare product data (exclude staff_id)
+        product_data = {k: v for k, v in request.data.items() if k != 'staff_id'}
+
         try:
             response = requests.post(
-                self.get_book_service_url(),
-                json=book_data,
+                self.get_product_service_url(),
+                json=product_data,
                 headers={'Content-Type': 'application/json', 'X-User-Is-Staff': 'true'},
                 timeout=30
             )
             return Response(response.json(), status=response.status_code)
         except requests.RequestException as e:
             return Response(
-                {'error': f'Book service error: {str(e)}'},
+                {'error': f'Product service error: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+
     @swagger_auto_schema(
-        operation_description="Update a book via book-service",
+        operation_description="Update a product via product-service",
         request_body=openapi.Schema(
             type=openapi.TYPE_OBJECT,
             properties={
                 'staff_id': openapi.Schema(type=openapi.TYPE_INTEGER, description='Staff ID'),
-                'title': openapi.Schema(type=openapi.TYPE_STRING, description='Book title'),
-                'author': openapi.Schema(type=openapi.TYPE_STRING, description='Book author'),
-                'isbn': openapi.Schema(type=openapi.TYPE_STRING, description='Book ISBN'),
-                'price': openapi.Schema(type=openapi.TYPE_NUMBER, description='Book price'),
-                'quantity': openapi.Schema(type=openapi.TYPE_INTEGER, description='Book quantity'),
+                'name': openapi.Schema(type=openapi.TYPE_STRING, description='Product name'),
+                'price': openapi.Schema(type=openapi.TYPE_NUMBER, description='Product price'),
+                'stock': openapi.Schema(type=openapi.TYPE_INTEGER, description='Product stock'),
             },
             required=['staff_id']
         ),
-        responses={200: 'Book updated', 400: 'Bad request', 403: 'Forbidden', 404: 'Not found', 500: 'Service error'}
+        responses={200: 'Product updated', 400: 'Bad request', 403: 'Forbidden', 404: 'Not found', 500: 'Service error'}
     )
-    def put(self, request, book_id):
-        """Update a book via book-service."""
+    def put(self, request, product_id):
+        """Update a product via product-service."""
         staff_id = request.data.get('staff_id')
-        
+
         # Validate staff
         try:
             staff = Staff.objects.get(pk=staff_id)
@@ -229,41 +227,41 @@ class StaffManageBook(APIView):
                 {'error': 'Staff not found'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        
-        # Prepare book data (exclude staff_id)
-        book_data = {k: v for k, v in request.data.items() if k != 'staff_id'}
-        
+
+        # Prepare product data (exclude staff_id)
+        product_data = {k: v for k, v in request.data.items() if k != 'staff_id'}
+
         try:
             response = requests.put(
-                self.get_book_service_url(book_id),
-                json=book_data,
+                self.get_product_service_url(product_id),
+                json=product_data,
                 headers={'Content-Type': 'application/json', 'X-User-Is-Staff': 'true'},
                 timeout=30
             )
             return Response(response.json(), status=response.status_code)
         except requests.RequestException as e:
             return Response(
-                {'error': f'Book service error: {str(e)}'},
+                {'error': f'Product service error: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
-    
+
     @swagger_auto_schema(
-        operation_description="Delete a book via book-service",
+        operation_description="Delete a product via product-service",
         manual_parameters=[
             openapi.Parameter('staff_id', openapi.IN_QUERY, type=openapi.TYPE_INTEGER, description='Staff ID', required=True)
         ],
-        responses={204: 'Book deleted', 403: 'Forbidden', 404: 'Not found', 500: 'Service error'}
+        responses={204: 'Product deleted', 403: 'Forbidden', 404: 'Not found', 500: 'Service error'}
     )
-    def delete(self, request, book_id):
-        """Delete a book via book-service."""
+    def delete(self, request, product_id):
+        """Delete a product via product-service."""
         staff_id = request.query_params.get('staff_id')
-        
+
         if not staff_id:
             return Response(
                 {'error': 'staff_id is required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
-        
+
         # Validate staff
         try:
             staff = Staff.objects.get(pk=staff_id)
@@ -277,10 +275,10 @@ class StaffManageBook(APIView):
                 {'error': 'Staff not found'},
                 status=status.HTTP_403_FORBIDDEN
             )
-        
+
         try:
             response = requests.delete(
-                self.get_book_service_url(book_id),
+                self.get_product_service_url(product_id),
                 headers={'X-User-Is-Staff': 'true'},
                 timeout=30
             )
@@ -289,6 +287,6 @@ class StaffManageBook(APIView):
             return Response(response.json(), status=response.status_code)
         except requests.RequestException as e:
             return Response(
-                {'error': f'Book service error: {str(e)}'},
+                {'error': f'Product service error: {str(e)}'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

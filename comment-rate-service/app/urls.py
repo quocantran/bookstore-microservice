@@ -2,24 +2,17 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    # Ratings
-    path('ratings/', views.RatingListCreate.as_view(), name='rating-list'),
-    path('ratings/<int:pk>/', views.RatingDetail.as_view(), name='rating-detail'),
-    
-    # Comments
-    path('comments/', views.CommentListCreate.as_view(), name='comment-list'),
-    path('comments/<int:pk>/', views.CommentDetail.as_view(), name='comment-detail'),
-    path('comments/<int:comment_id>/reply/', views.CommentReplyCreate.as_view(), name='comment-reply'),
-    path('comments/<int:comment_id>/vote/', views.VoteHelpful.as_view(), name='comment-vote'),
-    
-    # Combined review
-    path('reviews/', views.CreateReview.as_view(), name='create-review'),
-    
-    # Book-specific endpoints
-    path('books/<int:book_id>/rating-summary/', views.BookRatingSummary.as_view(), name='book-rating-summary'),
-    path('books/<int:book_id>/comments/', views.BookComments.as_view(), name='book-comments'),
-    path('books/ratings/', views.BooksRatingSummary.as_view(), name='books-ratings'),
-    
-    # Customer reviews
-    path('customers/<int:customer_id>/reviews/', views.CustomerReviews.as_view(), name='customer-reviews'),
+    # Main CRUD
+    path('reviews/',                              views.ReviewListCreate.as_view(),   name='review-list'),
+    path('reviews/<int:pk>/',                     views.ReviewDetail.as_view(),        name='review-detail'),
+
+    # My review (for pre-fill): ?product_id=X&customer_id=Y
+    path('reviews/my/',                           views.MyReviewView.as_view(),        name='my-review'),
+
+    # Per-product summary & listing
+    path('reviews/summary/<int:product_id>/',     views.ProductReviewSummary.as_view(),  name='product-review-summary'),
+    path('reviews/bulk-summary/',                 views.ProductsReviewSummary.as_view(), name='products-review-summary'),
+
+    # Customer history
+    path('reviews/customer/<int:customer_id>/',   views.CustomerReviewsView.as_view(), name='customer-reviews'),
 ]

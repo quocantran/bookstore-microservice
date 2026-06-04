@@ -7,7 +7,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.getenv('SECRET_KEY', 'customer-service-secret-key')
-DEBUG = os.getenv('DEBUG', 'True') == 'True'
+DEBUG = False
 ALLOWED_HOSTS = ['*']
 
 INSTALLED_APPS = [
@@ -26,11 +26,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -58,9 +54,10 @@ DATABASES = {
         'ENGINE': 'django.db.backends.mysql',
         'NAME': os.getenv('DB_NAME', 'bookstore_customer'),
         'USER': os.getenv('DB_USER', 'root'),
-        'PASSWORD': os.getenv('DB_PASSWORD', 'Ta0936896668'),
+        'PASSWORD': os.getenv('DB_PASSWORD', 'bookstore2024'),
         'HOST': os.getenv('DB_HOST', 'localhost'),
         'PORT': os.getenv('DB_PORT', '3306'),
+        'CONN_MAX_AGE': 60,
     }
 }
 
@@ -80,4 +77,4 @@ REST_FRAMEWORK = {
 }
 
 # Service URLs
-CART_SERVICE_URL = os.getenv('CART_SERVICE_URL', 'http://localhost:8006')
+CART_SERVICE_URL = os.getenv('CART_SERVICE_URL', 'http://127.0.0.1:8006')

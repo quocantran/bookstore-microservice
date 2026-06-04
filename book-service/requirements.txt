@@ -1,6 +1,0 @@
-django>=4.2
-djangorestframework>=3.14
-mysqlclient>=2.2
-requests>=2.31
-django-cors-headers>=4.3
-drf-yasg>=1.21

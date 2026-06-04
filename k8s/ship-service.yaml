@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ship-service
+  labels:
+    app: ship-service
+spec:
+  ports:
+  - port: 8000
+    targetPort: 8000
+  selector:
+    app: ship-service
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ship-service
+  labels:
+    app: ship-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ship-service
+  template:
+    metadata:
+      labels:
+        app: ship-service
+    spec:
+      containers:
+      - name: ship-service
+        image: myregistry/ship-service:latest
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secrets

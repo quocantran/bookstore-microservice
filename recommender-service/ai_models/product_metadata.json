@@ -1,0 +1,302 @@
+[
+  {
+    "id": 30,
+    "name": "Canvas Tote Bag",
+    "description": "Everyday canvas bag",
+    "price": 320000.0,
+    "category": 9,
+    "category_name": "Accessories",
+    "domain": "FASHION",
+    "text": "Canvas Tote Bag | Everyday canvas bag | Domain: FASHION | Category: Accessories | Material: Canvas | Color: Natural"
+  },
+  {
+    "id": 29,
+    "name": "Leather Belt",
+    "description": "Genuine leather belt",
+    "price": 280000.0,
+    "category": 9,
+    "category_name": "Accessories",
+    "domain": "FASHION",
+    "text": "Leather Belt | Genuine leather belt | Domain: FASHION | Category: Accessories | Material: Genuine Leather | Color: Brown"
+  },
+  {
+    "id": 28,
+    "name": "Wrap Midi Dress",
+    "description": "Women's wrap dress",
+    "price": 550000.0,
+    "category": 8,
+    "category_name": "Women's Clothing",
+    "domain": "FASHION",
+    "text": "Wrap Midi Dress | Women's wrap dress | Domain: FASHION | Category: Women's Clothing | Material: Viscose | Color: Burgundy"
+  },
+  {
+    "id": 27,
+    "name": "Knit Cardigan",
+    "description": "Women's cozy cardigan",
+    "price": 620000.0,
+    "category": 8,
+    "category_name": "Women's Clothing",
+    "domain": "FASHION",
+    "text": "Knit Cardigan | Women's cozy cardigan | Domain: FASHION | Category: Women's Clothing | Material: Wool Blend | Color: Cream"
+  },
+  {
+    "id": 26,
+    "name": "High-Waist Skinny Jeans",
+    "description": "Women's skinny jeans",
+    "price": 580000.0,
+    "category": 8,
+    "category_name": "Women's Clothing",
+    "domain": "FASHION",
+    "text": "High-Waist Skinny Jeans | Women's skinny jeans | Domain: FASHION | Category: Women's Clothing | Material: Denim Stretch | Color: Dark Blue"
+  },
+  {
+    "id": 25,
+    "name": "Floral Summer Dress",
+    "description": "Women's summer dress",
+    "price": 490000.0,
+    "category": 8,
+    "category_name": "Women's Clothing",
+    "domain": "FASHION",
+    "text": "Floral Summer Dress | Women's summer dress | Domain: FASHION | Category: Women's Clothing | Material: Chiffon | Color: Floral Pink"
+  },
+  {
+    "id": 24,
+    "name": "Denim Jacket",
+    "description": "Men's denim jacket",
+    "price": 680000.0,
+    "category": 7,
+    "category_name": "Men's Clothing",
+    "domain": "FASHION",
+    "text": "Denim Jacket | Men's denim jacket | Domain: FASHION | Category: Men's Clothing | Material: 100% Denim | Color: Indigo"
+  },
+  {
+    "id": 23,
+    "name": "Polo T-Shirt",
+    "description": "Men's polo shirt",
+    "price": 380000.0,
+    "category": 7,
+    "category_name": "Men's Clothing",
+    "domain": "FASHION",
+    "text": "Polo T-Shirt | Men's polo shirt | Domain: FASHION | Category: Men's Clothing | Material: Pique Cotton | Color: Navy Blue"
+  },
+  {
+    "id": 22,
+    "name": "Slim Fit Chino Pants",
+    "description": "Men's casual pants",
+    "price": 520000.0,
+    "category": 7,
+    "category_name": "Men's Clothing",
+    "domain": "FASHION",
+    "text": "Slim Fit Chino Pants | Men's casual pants | Domain: FASHION | Category: Men's Clothing | Material: 98% Cotton 2% Elastane | Color: Khaki"
+  },
+  {
+    "id": 21,
+    "name": "Classic White Oxford Shirt",
+    "description": "Men's formal shirt",
+    "price": 450000.0,
+    "category": 7,
+    "category_name": "Men's Clothing",
+    "domain": "FASHION",
+    "text": "Classic White Oxford Shirt | Men's formal shirt | Domain: FASHION | Category: Men's Clothing | Material: 100% Cotton | Color: White"
+  },
+  {
+    "id": 20,
+    "name": "Samsung Galaxy Tab S9",
+    "description": "Premium Android tablet",
+    "price": 19990000.0,
+    "category": 4,
+    "category_name": "Smartphones",
+    "domain": "ELECTRONICS",
+    "text": "Samsung Galaxy Tab S9 | Premium Android tablet | Domain: ELECTRONICS | Category: Smartphones | Brand: Samsung"
+  },
+  {
+    "id": 19,
+    "name": "JBL Charge 5",
+    "description": "Portable waterproof speaker",
+    "price": 3590000.0,
+    "category": 6,
+    "category_name": "Audio",
+    "domain": "ELECTRONICS",
+    "text": "JBL Charge 5 | Portable waterproof speaker | Domain: ELECTRONICS | Category: Audio | Brand: JBL"
+  },
+  {
+    "id": 18,
+    "name": "Apple AirPods Pro 2",
+    "description": "True wireless earbuds",
+    "price": 6290000.0,
+    "category": 6,
+    "category_name": "Audio",
+    "domain": "ELECTRONICS",
+    "text": "Apple AirPods Pro 2 | True wireless earbuds | Domain: ELECTRONICS | Category: Audio | Brand: Apple"
+  },
+  {
+    "id": 17,
+    "name": "Sony WH-1000XM5",
+    "description": "Industry-leading noise cancelling headphones",
+    "price": 8490000.0,
+    "category": 6,
+    "category_name": "Audio",
+    "domain": "ELECTRONICS",
+    "text": "Sony WH-1000XM5 | Industry-leading noise cancelling headphones | Domain: ELECTRONICS | Category: Audio | Brand: Sony"
+  },
+  {
+    "id": 16,
+    "name": "Asus ROG Zephyrus G14",
+    "description": "Gaming laptop AMD",
+    "price": 35990000.0,
+    "category": 5,
+    "category_name": "Laptops",
+    "domain": "ELECTRONICS",
+    "text": "Asus ROG Zephyrus G14 | Gaming laptop AMD | Domain: ELECTRONICS | Category: Laptops | Brand: Asus"
+  },
+  {
+    "id": 15,
+    "name": "Dell XPS 15",
+    "description": "Premium Windows laptop",
+    "price": 38990000.0,
+    "category": 5,
+    "category_name": "Laptops",
+    "domain": "ELECTRONICS",
+    "text": "Dell XPS 15 | Premium Windows laptop | Domain: ELECTRONICS | Category: Laptops | Brand: Dell"
+  },
+  {
+    "id": 14,
+    "name": "MacBook Pro 14 M3",
+    "description": "Apple M3 pro laptop",
+    "price": 52990000.0,
+    "category": 5,
+    "category_name": "Laptops",
+    "domain": "ELECTRONICS",
+    "text": "MacBook Pro 14 M3 | Apple M3 pro laptop | Domain: ELECTRONICS | Category: Laptops | Brand: Apple"
+  },
+  {
+    "id": 13,
+    "name": "Xiaomi 14",
+    "description": "Leica camera smartphone",
+    "price": 18990000.0,
+    "category": 4,
+    "category_name": "Smartphones",
+    "domain": "ELECTRONICS",
+    "text": "Xiaomi 14 | Leica camera smartphone | Domain: ELECTRONICS | Category: Smartphones | Brand: Xiaomi"
+  },
+  {
+    "id": 12,
+    "name": "Samsung Galaxy S24",
+    "description": "Samsung flagship phone",
+    "price": 22990000.0,
+    "category": 4,
+    "category_name": "Smartphones",
+    "domain": "ELECTRONICS",
+    "text": "Samsung Galaxy S24 | Samsung flagship phone | Domain: ELECTRONICS | Category: Smartphones | Brand: Samsung"
+  },
+  {
+    "id": 11,
+    "name": "iPhone 15 Pro",
+    "description": "Apple flagship smartphone",
+    "price": 29990000.0,
+    "category": 4,
+    "category_name": "Smartphones",
+    "domain": "ELECTRONICS",
+    "text": "iPhone 15 Pro | Apple flagship smartphone | Domain: ELECTRONICS | Category: Smartphones | Brand: Apple"
+  },
+  {
+    "id": 10,
+    "name": "Design Patterns",
+    "description": "GoF patterns book",
+    "price": 235000.0,
+    "category": 3,
+    "category_name": "Technology",
+    "domain": "BOOK",
+    "text": "Design Patterns | GoF patterns book | Domain: BOOK | Category: Technology | Author: Gang of Four | Publisher: Addison-Wesley"
+  },
+  {
+    "id": 9,
+    "name": "The Pragmatic Programmer",
+    "description": "From journeyman to master",
+    "price": 210000.0,
+    "category": 3,
+    "category_name": "Technology",
+    "domain": "BOOK",
+    "text": "The Pragmatic Programmer | From journeyman to master | Domain: BOOK | Category: Technology | Author: Andrew Hunt | Publisher: Addison-Wesley"
+  },
+  {
+    "id": 8,
+    "name": "Clean Code",
+    "description": "Agile software craftsmanship",
+    "price": 220000.0,
+    "category": 3,
+    "category_name": "Technology",
+    "domain": "BOOK",
+    "text": "Clean Code | Agile software craftsmanship | Domain: BOOK | Category: Technology | Author: Robert C. Martin | Publisher: Prentice Hall"
+  },
+  {
+    "id": 7,
+    "name": "Sapiens",
+    "description": "A brief history of humankind",
+    "price": 175000.0,
+    "category": 2,
+    "category_name": "Science",
+    "domain": "BOOK",
+    "text": "Sapiens | A brief history of humankind | Domain: BOOK | Category: Science | Author: Yuval Noah Harari | Publisher: Harper"
+  },
+  {
+    "id": 6,
+    "name": "A Brief History of Time",
+    "description": "Cosmology explained",
+    "price": 145000.0,
+    "category": 2,
+    "category_name": "Science",
+    "domain": "BOOK",
+    "text": "A Brief History of Time | Cosmology explained | Domain: BOOK | Category: Science | Author: Stephen Hawking | Publisher: Bantam Books"
+  },
+  {
+    "id": 5,
+    "name": "Harry Potter and the Sorcerer's Stone",
+    "description": "Magic and adventure",
+    "price": 165000.0,
+    "category": 1,
+    "category_name": "Fiction",
+    "domain": "BOOK",
+    "text": "Harry Potter and the Sorcerer's Stone | Magic and adventure | Domain: BOOK | Category: Fiction | Author: J.K. Rowling | Publisher: Bloomsbury"
+  },
+  {
+    "id": 4,
+    "name": "To Kill a Mockingbird",
+    "description": "Justice and morality",
+    "price": 135000.0,
+    "category": 1,
+    "category_name": "Fiction",
+    "domain": "BOOK",
+    "text": "To Kill a Mockingbird | Justice and morality | Domain: BOOK | Category: Fiction | Author: Harper Lee | Publisher: Lippincott"
+  },
+  {
+    "id": 3,
+    "name": "The Great Gatsby",
+    "description": "American dream tragedy",
+    "price": 115000.0,
+    "category": 1,
+    "category_name": "Fiction",
+    "domain": "BOOK",
+    "text": "The Great Gatsby | American dream tragedy | Domain: BOOK | Category: Fiction | Author: F. Scott Fitzgerald | Publisher: Scribner"
+  },
+  {
+    "id": 2,
+    "name": "1984",
+    "description": "Dystopian classic",
+    "price": 129000.0,
+    "category": 1,
+    "category_name": "Fiction",
+    "domain": "BOOK",
+    "text": "1984 | Dystopian classic | Domain: BOOK | Category: Fiction | Author: George Orwell | Publisher: Secker & Warburg"
+  },
+  {
+    "id": 1,
+    "name": "Dune",
+    "description": "Epic sci-fi saga",
+    "price": 185000.0,
+    "category": 1,
+    "category_name": "Fiction",
+    "domain": "BOOK",
+    "text": "Dune | Epic sci-fi saga | Domain: BOOK | Category: Fiction | Author: Frank Herbert | Publisher: Ace Books"
+  }
+]

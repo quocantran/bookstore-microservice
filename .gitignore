@@ -12,11 +12,6 @@ __pycache__/
 # Virtual Environment
 ############################################
 venv/
-.env/
-.env.*
-.venv/
-env/
-ENV/
 
 ############################################
 # Django
@@ -28,14 +23,6 @@ db.sqlite3-journal
 
 media/
 staticfiles/
-
-############################################
-# Environment Variables
-############################################
-.env
-.env.local
-.env.production
-.env.dev
 
 ############################################
 # Migrations (optional)

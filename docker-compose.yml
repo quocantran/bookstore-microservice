@@ -1,226 +1,410 @@
 services:
-  # MySQL Database
   mysql:
     image: mysql:8.0
     container_name: bookstore-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: root
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
       MYSQL_USER: bookstore_user
-      MYSQL_PASSWORD: root
+      MYSQL_PASSWORD: ${DB_PASSWORD}
     ports:
       - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
       - ./create_databases.sql:/docker-entrypoint-initdb.d/init.sql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 --silent"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 30
+      start_period: 300s
+    networks:
+      - bookstore-net
+  neo4j:
+    image: neo4j:5.21
+    container_name: ecommerce_neo4j
+    environment:
+      - NEO4J_AUTH=neo4j/${NEO4J_PASSWORD:-bookstore2024}
+      - NEO4J_server_directories_import=/import_data
+      - NEO4J_server_memory_heap_initial__size=512m
+      - NEO4J_server_memory_heap_max__size=1G
+      - NEO4J_server_memory_pagecache_size=512m
+    ports:
+      - "7474:7474"
+      - "7687:7687"
+    volumes:
+      - neo4j_data:/data
+      - neo4j_logs:/logs
+      - neo4j_plugins:/plugins
+      - ./data_user500.csv:/import_data/data_user500.csv:ro
+    healthcheck:
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p ${NEO4J_PASSWORD:-bookstore2024} 'RETURN 1' || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks:
+      - bookstore-net
 
-  # Customer Service - Port 8001
+  # ── PostgreSQL (transactional services — order, pay, ship, cart, review) ────
+  # WAL logical replication enabled for Debezium CDC
+  postgres:
+    image: postgres:16-alpine
+    container_name: bookstore-postgres
+    environment:
+      POSTGRES_USER: ${PG_USER:-postgres}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-bookstore2024}
+    command: >
+      postgres
+      -c wal_level=logical
+      -c max_wal_senders=4
+      -c max_replication_slots=4
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./create_pg_databases.sh:/docker-entrypoint-initdb.d/create_pg_databases.sh
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - bookstore-net
+
+  # ── Kafka (KRaft mode — no Zookeeper) ──────────────────────────────────────
+  kafka:
+    image: apache/kafka:3.7.0
+    container_name: ecommerce-kafka
+    hostname: kafka
+    ports:
+      - '9092:9092'
+      - '9094:9094'
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CLUSTER_ID: EcommerceBookstoreCluster01
+      KAFKA_LOG_RETENTION_MS: 604800000
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: '-Xms256M -Xmx512M'
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - bookstore-net
+    healthcheck:
+      test: ['CMD', 'bash', '-c', 'nc -z localhost 9092']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Kafka UI ───────────────────────────────────────────────────────────────
+  # kafka-ui:
+  #   image: provectuslabs/kafka-ui:latest
+  #   container_name: ecommerce-kafka-ui
+  #   ports:
+  #     - '8099:8080'
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #   environment:
+  #     KAFKA_CLUSTERS_0_NAME: 'ecommerce-bookstore'
+  #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'kafka:9092'
+  #     DYNAMIC_CONFIG_ENABLED: 'true'
+  #   networks:
+  #     - bookstore-net
+
+  # ── Debezium Connect (CDC) ────────────────────────────────────────────────
+  debezium:
+    image: debezium/connect:2.5
+    container_name: ecommerce-debezium
+    hostname: debezium
+    ports:
+      - '8083:8083'
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: debezium-ecommerce-group
+      CONFIG_STORAGE_TOPIC: _debezium_ecommerce_configs
+      OFFSET_STORAGE_TOPIC: _debezium_ecommerce_offsets
+      STATUS_STORAGE_TOPIC: _debezium_ecommerce_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      VALUE_CONVERTER: org.apache.kafka.connect.json.JsonConverter
+      KEY_CONVERTER_SCHEMAS_ENABLE: 'false'
+      VALUE_CONVERTER_SCHEMAS_ENABLE: 'false'
+      CONNECT_REST_ADVERTISED_HOST_NAME: debezium
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      - bookstore-net
+
   customer-service:
     build: ./customer-service
     container_name: customer-service
-    ports:
-      - "8001:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_customer
-      - DB_USER=root
-      - DB_PASSWORD=root
       - DB_HOST=mysql
       - DB_PORT=3306
-      - CART_SERVICE_URL=http://cart-service:8000
+      - DB_USER=root
+    ports:
+      - "8001:8000"
     depends_on:
       mysql:
         condition: service_healthy
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Staff Service - Port 8002
+  # ── Staff Service — port 8002 — MySQL ───────────────────────────────────────
   staff-service:
     build: ./staff-service
     container_name: staff-service
-    ports:
-      - "8002:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_staff
-      - DB_USER=root
-      - DB_PASSWORD=root
       - DB_HOST=mysql
       - DB_PORT=3306
-      - BOOK_SERVICE_URL=http://book-service:8000
+      - DB_USER=root
+    ports:
+      - "8002:8000"
     depends_on:
       mysql:
         condition: service_healthy
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Book Service - Port 8004
-  book-service:
-    build: ./book-service
-    container_name: book-service
-    ports:
-      - "8004:8000"
+  # ── Product Service — port 8004 — MySQL ─────────────────────────────────────
+  product-service:
+    build: ./product-service
+    container_name: product-service
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_book
-      - DB_USER=root
-      - DB_PASSWORD=root
       - DB_HOST=mysql
       - DB_PORT=3306
-    depends_on:
-      mysql:
-        condition: service_healthy
-
-  # Catalog Service - Port 8005
-  catalog-service:
-    build: ./catalog-service
-    container_name: catalog-service
+      - DB_USER=root
+    volumes:
+      - ./shared_kafka:/app/shared_kafka:ro
     ports:
-      - "8005:8000"
-    environment:
-      - DB_NAME=bookstore_catalog
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - BOOK_SERVICE_URL=http://book-service:8000
-      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
+      - "8004:8000"
     depends_on:
       mysql:
         condition: service_healthy
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Cart Service - Port 8006
+  # ── Catalog Service — port 8005 ──────────────────────────────────────────────
+  # NOTE: catalog-service is deprecated — categories are managed directly in product-service.
+
+  # ── Cart Service — port 8006 — PostgreSQL ───────────────────────────────────
   cart-service:
     build: ./cart-service
     container_name: cart-service
-    ports:
-      - "8006:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_cart
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - BOOK_SERVICE_URL=http://book-service:8000
-      - CUSTOMER_SERVICE_URL=http://customer-service:8000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${PG_USER:-postgres}
+      - DB_PASSWORD=${PG_PASSWORD:-bookstore2024}
+    volumes:
+      - ./shared_kafka:/app/shared_kafka:ro
+    ports:
+      - "8006:8000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
+      product-service:
+        condition: service_started
+      customer-service:
+        condition: service_started
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Order Service - Port 8007
+  # ── Order Service — port 8007 — PostgreSQL ──────────────────────────────────
   order-service:
     build: ./order-service
     container_name: order-service
-    ports:
-      - "8007:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_order
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - CART_SERVICE_URL=http://cart-service:8000
-      - PAY_SERVICE_URL=http://pay-service:8000
-      - SHIP_SERVICE_URL=http://ship-service:8000
-      - BOOK_SERVICE_URL=http://book-service:8000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${PG_USER:-postgres}
+      - DB_PASSWORD=${PG_PASSWORD:-bookstore2024}
+    volumes:
+      - ./shared_kafka:/app/shared_kafka:ro
+    ports:
+      - "8007:8000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
+      cart-service:
+        condition: service_started
+      product-service:
+        condition: service_started
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Pay Service - Port 8008
+  # ── Pay Service — port 8008 — PostgreSQL ────────────────────────────────────
   pay-service:
     build: ./pay-service
     container_name: pay-service
-    ports:
-      - "8008:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_pay
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${PG_USER:-postgres}
+      - DB_PASSWORD=${PG_PASSWORD:-bookstore2024}
+    volumes:
+      - ./shared_kafka:/app/shared_kafka:ro
+    ports:
+      - "8008:8000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Ship Service - Port 8009
+  # ── Ship Service — port 8009 — PostgreSQL ───────────────────────────────────
   ship-service:
     build: ./ship-service
     container_name: ship-service
-    ports:
-      - "8009:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_ship
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${PG_USER:-postgres}
+      - DB_PASSWORD=${PG_PASSWORD:-bookstore2024}
+    volumes:
+      - ./shared_kafka:/app/shared_kafka:ro
+    ports:
+      - "8009:8000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Comment Rate Service - Port 8010
+  # ── Comment/Rate Service — port 8010 — PostgreSQL ───────────────────────────
   comment-rate-service:
     build: ./comment-rate-service
     container_name: comment-rate-service
-    ports:
-      - "8010:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_comment_rate
-      - DB_USER=root
-      - DB_PASSWORD=root
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - BOOK_SERVICE_URL=http://book-service:8000
-      - CUSTOMER_SERVICE_URL=http://customer-service:8000
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=${PG_USER:-postgres}
+      - DB_PASSWORD=${PG_PASSWORD:-bookstore2024}
+    ports:
+      - "8010:8000"
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
+      product-service:
+        condition: service_started
+      customer-service:
+        condition: service_started
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # Recommender Service - Port 8011
+  # ── Recommender / AI Service — port 8011 — MySQL + Neo4j ────────────────────
   recommender-service:
     build: ./recommender-service
     container_name: recommender-service
-    ports:
-      - "8011:8000"
+    env_file: .env.docker
     environment:
       - DB_NAME=bookstore_recommender
-      - DB_USER=root
-      - DB_PASSWORD=root
       - DB_HOST=mysql
       - DB_PORT=3306
-      - BOOK_SERVICE_URL=http://book-service:8000
-      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
-      - ORDER_SERVICE_URL=http://order-service:8000
+      - DB_USER=root
+      - NEO4J_URI=bolt://neo4j:7687
+      - NEO4J_USER=neo4j
+      - NEO4J_PASSWORD=bookstore2024
+    volumes:
+      - ./recommender-service/ai_models:/app/ai_models
+    ports:
+      - "8011:8000"
     depends_on:
       mysql:
         condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      product-service:
+        condition: service_started
+      order-service:
+        condition: service_started
+      comment-rate-service:
+        condition: service_started
+    networks:
+      - bookstore-net
+    restart: unless-stopped
 
-  # API Gateway - Port 8000
+  # ── API Gateway — port 8000 ──────────────────────────────────────────────────
   api-gateway:
     build: ./api-gateway
     container_name: api-gateway
+    env_file: .env.docker
     ports:
       - "8000:8000"
-    environment:
-      - CUSTOMER_SERVICE_URL=http://customer-service:8000
-      - STAFF_SERVICE_URL=http://staff-service:8000
-      - BOOK_SERVICE_URL=http://book-service:8000
-      - CATALOG_SERVICE_URL=http://catalog-service:8000
-      - CART_SERVICE_URL=http://cart-service:8000
-      - ORDER_SERVICE_URL=http://order-service:8000
-      - PAY_SERVICE_URL=http://pay-service:8000
-      - SHIP_SERVICE_URL=http://ship-service:8000
-      - COMMENT_RATE_SERVICE_URL=http://comment-rate-service:8000
-      - RECOMMENDER_SERVICE_URL=http://recommender-service:8000
     depends_on:
       - customer-service
       - staff-service
-      - book-service
-      - catalog-service
+      - product-service
       - cart-service
       - order-service
       - pay-service
       - ship-service
       - comment-rate-service
       - recommender-service
+    networks:
+      - bookstore-net
+    restart: unless-stopped
+
+  # ── Frontend — port 3000 ─────────────────────────────────────────────────────
+  frontend:
+    build: ./frontend
+    container_name: bookstore-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - bookstore-net
+    restart: unless-stopped
+
+networks:
+  bookstore-net:
+    driver: bridge
 
 volumes:
   mysql_data:
+  postgres_data:
+  kafka_data:
+  neo4j_data:
+  neo4j_logs:
+  neo4j_plugins:

@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: pay-service
+  labels:
+    app: pay-service
+spec:
+  ports:
+  - port: 8000
+    targetPort: 8000
+  selector:
+    app: pay-service
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pay-service
+  labels:
+    app: pay-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pay-service
+  template:
+    metadata:
+      labels:
+        app: pay-service
+    spec:
+      containers:
+      - name: pay-service
+        image: myregistry/pay-service:latest
+        ports:
+        - containerPort: 8000
+        envFrom:
+        - configMapRef:
+            name: app-config
+        - secretRef:
+            name: app-secrets

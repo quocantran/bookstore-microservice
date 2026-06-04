@@ -5,18 +5,19 @@ from .models import Order, OrderItem
 class OrderItemSerializer(serializers.ModelSerializer):
     class Meta:
         model = OrderItem
-        fields = ['id', 'book_id', 'book_title', 'book_price', 'quantity', 'subtotal']
+        fields = ['id', 'product_id', 'product_name', 'product_price', 'product_image', 'quantity', 'subtotal']
         read_only_fields = ['id', 'subtotal']
 
 
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
-    
+
     class Meta:
         model = Order
         fields = [
             'id', 'order_number', 'customer_id', 'status', 'total_amount',
-            'shipping_address', 'shipping_method', 'shipping_cost',
+            'shipping_address', 'recipient_name', 'recipient_phone',
+            'shipping_method', 'shipping_cost',
             'payment_method', 'tracking_number',
             'notes', 'items', 'created_at', 'updated_at'
         ]
@@ -35,4 +36,5 @@ class CreateOrderSerializer(serializers.Serializer):
 
 
 class UpdateOrderStatusSerializer(serializers.Serializer):
-    status = serializers.ChoiceField(choices=Order.STATUS_CHOICES)
+    STATUS_CHOICES = ['PENDING', 'APPROVED', 'SHIPPING', 'DELIVERED', 'PAID', 'CANCELLED']
+    status = serializers.ChoiceField(choices=STATUS_CHOICES)

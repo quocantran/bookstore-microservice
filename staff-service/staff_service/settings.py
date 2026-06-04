@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ.get('SECRET_KEY', 'django-insecure-staff-service-secret-key-change-in-production')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DEBUG', 'True').lower() in ('true', '1', 'yes')
+DEBUG = False
 
 ALLOWED_HOSTS = os.environ.get('ALLOWED_HOSTS', '*').split(',')
 
@@ -32,12 +32,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
-    'django.contrib.sessions.middleware.SessionMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.common.CommonMiddleware',
-    'django.middleware.csrf.CsrfViewMiddleware',
-    'django.contrib.auth.middleware.AuthenticationMiddleware',
-    'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
@@ -67,9 +63,10 @@ DATABASES = {
         'ENGINE': 'django.db.backends.mysql',
         'NAME': os.environ.get('DB_NAME', 'bookstore_staff'),
         'USER': os.environ.get('DB_USER', 'root'),
-        'PASSWORD': os.environ.get('DB_PASSWORD', 'Ta0936896668'),
+        'PASSWORD': os.environ.get('DB_PASSWORD', 'bookstore2024'),
         'HOST': os.environ.get('DB_HOST', 'localhost'),
         'PORT': os.environ.get('DB_PORT', '3306'),
+        'CONN_MAX_AGE': 60,
         'OPTIONS': {
             'charset': 'utf8mb4',
         },
@@ -137,6 +134,6 @@ _DOCKER = os.environ.get('USE_DOCKER', 'false').lower() in ('true', '1')
 def _svc_url(docker_host, local_port):
     if _DOCKER:
         return f'http://{docker_host}:8000'
-    return f'http://localhost:{local_port}'
+    return f'http://127.0.0.1:{local_port}'
 
-BOOK_SERVICE_URL = os.environ.get('BOOK_SERVICE_URL', _svc_url('book-service', 8004))
+PRODUCT_SERVICE_URL = os.environ.get('PRODUCT_SERVICE_URL', _svc_url('product-service', 8004))

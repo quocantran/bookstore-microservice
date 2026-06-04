@@ -1,0 +1,4 @@
+CREATE DATABASE IF NOT EXISTS bookstore_customer;
+CREATE DATABASE IF NOT EXISTS bookstore_staff;
+CREATE DATABASE IF NOT EXISTS bookstore_book;
+CREATE DATABASE IF NOT EXISTS bookstore_recommender;

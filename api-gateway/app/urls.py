@@ -2,44 +2,56 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
-    # Customer pages
-    path('', views.HomeView.as_view(), name='home'),
-    path('books/', views.BookListView.as_view(), name='books'),
-    path('books/<int:book_id>/', views.BookDetailView.as_view(), name='book_detail'),
-    
-    # Authentication
-    path('register/', views.RegisterView.as_view(), name='register'),
-    path('login/', views.LoginView.as_view(), name='login'),
-    path('logout/', views.LogoutView.as_view(), name='logout'),
-    
-    # Profile & Addresses
-    path('profile/', views.ProfileView.as_view(), name='profile'),
-    path('profile/addresses/create/', views.AddressCreateView.as_view(), name='address_create'),
-    path('profile/addresses/<int:address_id>/delete/', views.AddressDeleteView.as_view(), name='address_delete'),
-    path('profile/addresses/<int:address_id>/set-default/', views.SetDefaultAddressView.as_view(), name='set_default_address'),
-    
-    # Cart
-    path('cart/', views.CartView.as_view(), name='cart'),
-    path('cart/add/<int:book_id>/', views.AddToCartView.as_view(), name='add_to_cart'),
-    path('cart/update/<int:item_id>/', views.UpdateCartItemView.as_view(), name='update_cart_item'),
-    path('cart/remove/<int:item_id>/', views.RemoveCartItemView.as_view(), name='remove_cart_item'),
-    
-    # Checkout & Orders
-    path('checkout/', views.CheckoutView.as_view(), name='checkout'),
-    path('orders/', views.OrderListView.as_view(), name='orders'),
-    path('orders/<int:order_id>/', views.OrderDetailView.as_view(), name='order_detail'),
-    path('track/', views.TrackOrderView.as_view(), name='track_order'),
-    
-    # Reviews
-    path('books/<int:book_id>/review/', views.WriteReviewView.as_view(), name='write_review'),
-    
-    # Staff portal
-    path('staff/', views.StaffLoginView.as_view(), name='staff_login'),
-    path('staff/dashboard/', views.StaffDashboardView.as_view(), name='staff_dashboard'),
-    path('staff/books/create/', views.StaffBookCreateView.as_view(), name='staff_book_create'),
-    path('staff/books/<int:book_id>/edit/', views.StaffBookEditView.as_view(), name='staff_book_edit'),
-    path('staff/books/<int:book_id>/delete/', views.StaffBookDeleteView.as_view(), name='staff_book_delete'),
-    path('staff/orders/', views.StaffOrderListView.as_view(), name='staff_orders'),
-    path('staff/orders/<int:order_id>/', views.StaffOrderDetailView.as_view(), name='staff_order_detail'),
-    path('staff/logout/', views.StaffLogoutView.as_view(), name='staff_logout'),
+    # ── Auth ──────────────────────────────────────
+    path('api/auth/register/', views.CustomerRegisterView.as_view(), name='register'),
+    path('api/auth/login/', views.CustomerLoginView.as_view(), name='customer-login'),
+    path('api/auth/staff-login/', views.StaffLoginView.as_view(), name='staff-login'),
+    path('api/auth/refresh/', views.TokenRefreshView.as_view(), name='token-refresh'),
+    path('api/auth/me/', views.MeView.as_view(), name='me'),
+
+    # ── Products (public GET, admin/staff POST) ──
+    path('api/products/', views.ProductListView.as_view(), name='product-list'),
+    path('api/products/<int:product_id>/', views.ProductDetailView.as_view(), name='product-detail'),
+
+    # ── Categories ────────────────────────────────
+    path('api/categories/', views.CategoryListView.as_view(), name='category-list'),
+    path('api/categories/<int:category_id>/', views.CategoryDetailView.as_view(), name='category-detail'),
+
+    # ── Cart ──────────────────────────────────────
+    path('api/cart/', views.CartView.as_view(), name='cart'),
+    path('api/cart/<int:item_id>/', views.CartItemView.as_view(), name='cart-item'),
+
+    # ── Orders ────────────────────────────────────
+    path('api/orders/', views.OrderListView.as_view(), name='order-list'),
+    path('api/orders/<int:order_id>/', views.OrderDetailView.as_view(), name='order-detail'),
+
+    # ── Reviews ───────────────────────────────────
+    path('api/products/<int:product_id>/reviews/', views.ProductReviewsView.as_view(), name='product-reviews'),
+
+    # ── Recommendations ───────────────────────────
+    path('api/recommendations/popular/', views.PopularRecommendationsView.as_view(), name='popular-recommendations'),
+    path('api/recommendations/customer/<int:customer_id>/', views.CustomerRecommendationsView.as_view(), name='customer-recommendations'),
+    path('api/recommendations/products/<int:product_id>/similar/', views.SimilarRecommendationsView.as_view(), name='similar-recommendations'),
+    path('api/recommendations/record-view/', views.RecordProductViewEventView.as_view(), name='record-product-view-event'),
+
+    # ── Shipping ──────────────────────────────────
+    path('api/shipping-methods/', views.ShippingMethodsView.as_view(), name='shipping-methods'),
+    path('api/track/', views.TrackOrderView.as_view(), name='track-order'),
+
+    # ── Profile & Addresses ───────────────────────
+    path('api/profile/', views.ProfileView.as_view(), name='profile'),
+    path('api/addresses/', views.AddressListView.as_view(), name='address-list'),
+    path('api/addresses/<int:address_id>/', views.AddressDetailView.as_view(), name='address-detail'),
+
+    # ── Admin ─────────────────────────────────────
+    path('api/admin/customers/', views.AdminCustomerListView.as_view(), name='admin-customers'),
+
+    # ── Payments ──────────────────────────────────────
+    path('api/payments/', views.PaymentView.as_view(), name='create-payment'),
+    path('api/payments/order/<int:order_id>/', views.PaymentByOrderView.as_view(), name='payment-by-order'),
+    path('api/payments/<int:payment_id>/confirm/', views.ConfirmPaymentView.as_view(), name='confirm-payment'),
+    path('api/payments/<int:payment_id>/fail/', views.FailPaymentView.as_view(), name='fail-payment'),
+
+    # ── AI ────────────────────────────────────────────
+    path('api/ai/chatbot/', views.ChatbotView.as_view(), name='chatbot'),
 ]
