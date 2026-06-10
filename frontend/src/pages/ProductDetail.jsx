@@ -23,6 +23,7 @@ export default function ProductDetail() {
   const [similarProducts, setSimilarProducts] = useState([]);
   const [loading,    setLoading]    = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [imgError,   setImgError]   = useState(false);
 
   // Derived: is this an update (edit) or a new review?
   const isEditing = myReview != null;
@@ -153,10 +154,17 @@ export default function ProductDetail() {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '48px' }}>
         {/* Image */}
         <div className="card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '400px', fontSize: '6rem' }}>
-          {product.image_url ? (
-            <img src={product.image_url} alt={product.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-md)' }} />
+          {product.image_url && !imgError ? (
+            <img src={product.image_url} alt={product.name}
+              onError={() => setImgError(true)}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'var(--radius-md)' }} />
           ) : (
-            <span>{domain === 'BOOK' ? '📚' : domain === 'ELECTRONICS' ? '💻' : '👗'}</span>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+              <span>{domain === 'BOOK' ? '📚' : domain === 'ELECTRONICS' ? '💻' : '👗'}</span>
+              {product.image_url && imgError && (
+                <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Ảnh không tải được</span>
+              )}
+            </div>
           )}
         </div>
 

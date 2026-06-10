@@ -506,6 +506,24 @@ class ChatbotView(APIView):
         return boosted[:limit]
 
 
+class ChatHistoryView(APIView):
+    """GET /api/ai/chatbot/history/<session_id>/ — Load chat history for a session."""
+    def get(self, request, session_id):
+        try:
+            session = ChatSession.objects.get(session_id=session_id)
+        except ChatSession.DoesNotExist:
+            return Response({'messages': []})
+
+        messages = session.messages.order_by('created_at').values('role', 'content', 'created_at')
+        return Response({
+            'session_id': session_id,
+            'messages': [
+                {'role': m['role'], 'content': m['content']}
+                for m in messages
+            ],
+        })
+
+
 class TrainModelView(APIView):
     """POST /api/ai/train/ — Train LSTM model + Build Neo4j graph + Build FAISS index."""
     def post(self, request):

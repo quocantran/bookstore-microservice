@@ -124,6 +124,7 @@ export const recommendationAPI = {
 // AI Services
 export const aiAPI = {
   chatbot: (data) => api.post('/ai/chatbot/', data),
+  chatHistory: (sessionId) => api.get(`/ai/chatbot/history/${sessionId}/`),
 };
 
 export default api;

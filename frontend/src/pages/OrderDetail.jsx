@@ -37,10 +37,10 @@ export default function OrderDetail() {
         if (o.tracking_number) {
           shippingAPI.track(o.tracking_number)
             .then(sRes => setShipment(sRes.data.shipment))
-            .catch(() => {});
+            .catch(() => { });
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   };
 
@@ -191,7 +191,7 @@ export default function OrderDetail() {
               {/* Payment status */}
               {payment && (
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>Thanh toán</span>
+                  <span style={{ color: 'var(--text-muted)' }}>Đã thanh toán</span>
                   <span className={`badge ${payment.status === 'SUCCESS' ? 'badge-success' : payment.status === 'FAILED' ? 'badge-danger' : 'badge-warning'}`}>
                     {payment.status === 'SUCCESS' ? 'Đã thanh toán' : payment.status === 'FAILED' ? 'Đã hủy' : 'Chờ thanh toán'}
                   </span>
@@ -222,7 +222,7 @@ export default function OrderDetail() {
                   disabled={actionLoading}
                 >
                   <FiCreditCard style={{ marginRight: '6px' }} />
-                  {actionLoading ? 'Đang xử lý...' : 'Thanh toán'}
+                  {actionLoading ? 'Đang xử lý...' : 'Xác nhận đã nhận hàng'}
                 </button>
                 <button
                   className="btn btn-secondary"

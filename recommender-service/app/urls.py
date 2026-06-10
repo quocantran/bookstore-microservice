@@ -15,6 +15,7 @@ urlpatterns = [
     # ── AI Service Endpoints ──────────────────────────────────────
     path('ai/recommend/', views.HybridRecommendView.as_view(), name='ai-recommend'),
     path('ai/chatbot/', views.ChatbotView.as_view(), name='ai-chatbot'),
+    path('ai/chatbot/history/<str:session_id>/', views.ChatHistoryView.as_view(), name='ai-chat-history'),
     path('ai/record-behavior/', views.RecordBehaviorView.as_view(), name='ai-record-behavior'),
     path('ai/train/', views.TrainModelView.as_view(), name='ai-train'),
     path('ai/seed-behavior/', views.SeedBehaviorView.as_view(), name='ai-seed-behavior'),

@@ -23,6 +23,9 @@ import AdminDashboard, {
   AdminCustomers,
   AdminCategories,
 } from './pages/admin/Dashboard';
+import AdminOrderDetail from './pages/admin/AdminOrderDetail';
+import AdminProductDetail from './pages/admin/AdminProductDetail';
+import AdminInvoices from './pages/admin/AdminInvoices';
 
 
 /** Wires cart callbacks into AuthContext once both contexts are mounted */
@@ -123,7 +126,10 @@ function AppRoutes() {
       <Route path="/admin" element={<AdminDashboard />}>
         <Route index element={<AdminOverview />} />
         <Route path="products" element={<AdminProducts />} />
+        <Route path="products/:id" element={<AdminProductDetail />} />
         <Route path="orders" element={<AdminOrders />} />
+        <Route path="orders/:id" element={<AdminOrderDetail />} />
+        <Route path="invoices" element={<AdminInvoices />} />
         <Route path="categories" element={<AdminCategories />} />
         <Route path="customers" element={<AdminCustomers />} />
       </Route>

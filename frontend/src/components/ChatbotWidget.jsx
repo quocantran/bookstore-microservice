@@ -9,9 +9,10 @@ const ChatbotWidget = () => {
   ]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [sessionId, setSessionId] = useState(null);
+  const [sessionId, setSessionId] = useState(() => localStorage.getItem('chatbot_session_id'));
   
   const messagesEndRef = useRef(null);
+  const historyLoaded = useRef(false);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -20,6 +21,23 @@ const ChatbotWidget = () => {
   useEffect(() => {
     scrollToBottom();
   }, [messages, isOpen]);
+
+  // Load chat history from backend when opening chatbot for first time
+  useEffect(() => {
+    if (!isOpen || historyLoaded.current || !sessionId) return;
+    historyLoaded.current = true;
+
+    aiAPI.chatHistory(sessionId).then(res => {
+      const msgs = res.data.messages || [];
+      if (msgs.length > 0) {
+        const restored = msgs.map(m => ({
+          text: m.content,
+          sender: m.role === 'user' ? 'user' : 'bot'
+        }));
+        setMessages(restored);
+      }
+    }).catch(() => {});
+  }, [isOpen, sessionId]);
 
   const toggleChat = () => setIsOpen(!isOpen);
 
@@ -41,7 +59,10 @@ const ChatbotWidget = () => {
       const res = await aiAPI.chatbot(payload);
       
       const { response, session_id, products } = res.data;
-      if (session_id) setSessionId(session_id);
+      if (session_id) {
+        setSessionId(session_id);
+        localStorage.setItem('chatbot_session_id', session_id);
+      }
       
       setMessages(prev => [...prev, { 
         text: response, 

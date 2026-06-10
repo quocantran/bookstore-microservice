@@ -186,9 +186,12 @@ class ProductListView(APIView):
     @require_role(ROLE_ADMIN, ROLE_STAFF)
     def post(self, request):
         result = ProductService.create_product(request.data)
-        if result:
+        if result and isinstance(result, dict) and 'id' in result:
             return Response({'success': True, 'product': result}, status=status.HTTP_201_CREATED)
-        return Response({'error': 'Failed to create product'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(
+            {'error': 'Failed to create product', 'details': result},
+            status=status.HTTP_400_BAD_REQUEST
+        )
 
 
 class ProductDetailView(APIView):
@@ -495,37 +498,72 @@ class ProfileView(APIView):
 
     @require_auth
     def get(self, request):
-        customer_id = request.user_data['user_id']
-        customer = CustomerService.get_customer(customer_id)
-        addresses = CustomerService.get_addresses(customer_id)
-        return Response({
-            'success': True,
-            'customer': customer.get('customer', customer) if isinstance(customer, dict) else customer,
-            'addresses': addresses,
-        })
+        user = request.user_data
+        role = user.get('role')
+        user_id = user['user_id']
+
+        if role in [ROLE_STAFF, ROLE_ADMIN]:
+            if user_id != 0:
+                raw = StaffService.get_staff(user_id)
+                profile = raw.get('staff', raw) if isinstance(raw, dict) and 'staff' in raw else raw
+            else:
+                profile = user
+            return Response({
+                'success': True,
+                'customer': profile or user,
+                'addresses': [],
+            })
+        else:
+            customer = CustomerService.get_customer(user_id)
+            addresses = CustomerService.get_addresses(user_id)
+            return Response({
+                'success': True,
+                'customer': customer.get('customer', customer) if isinstance(customer, dict) else customer,
+                'addresses': addresses,
+            })
 
     @require_auth
     def put(self, request):
-        customer_id = request.user_data['user_id']
-        result = CustomerService.update_customer(customer_id, request.data)
-        if result and result.get('success'):
-            # Re-issue access token so the updated name is reflected immediately
-            # without requiring the user to log out and log in again.
-            updated_customer = result.get('customer', {})
-            new_tokens = generate_tokens(updated_customer, ROLE_CUSTOMER)
-            return Response({
-                **result,
-                'access_token': new_tokens['access_token'],
-                'user': {
-                    'user_id':  updated_customer.get('id'),
-                    'email':    updated_customer.get('email'),
-                    'name':     updated_customer.get('name'),
-                    'phone':    updated_customer.get('phone'),
-                    'address':  updated_customer.get('address'),
-                    'role':     ROLE_CUSTOMER,
-                },
-            })
-        return Response(result or {'error': 'Update failed'}, status=status.HTTP_400_BAD_REQUEST)
+        user = request.user_data
+        role = user.get('role')
+        user_id = user['user_id']
+
+        if role in [ROLE_STAFF, ROLE_ADMIN] and user_id != 0:
+            result = StaffService.update_staff(user_id, request.data)
+            # staff-service returns the staff object directly (not wrapped in {success: True, ...})
+            updated = result if isinstance(result, dict) else {}
+            if updated and 'id' in updated:
+                new_tokens = generate_tokens(updated, role)
+                return Response({
+                    'success': True,
+                    'access_token': new_tokens['access_token'],
+                    'user': {
+                        'user_id': updated.get('id'),
+                        'email':   updated.get('email'),
+                        'name':    updated.get('name'),
+                        'phone':   updated.get('phone', ''),
+                        'role':    role,
+                    },
+                })
+            return Response(result or {'error': 'Update failed'}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            result = CustomerService.update_customer(user_id, request.data)
+            if result and result.get('success'):
+                updated_customer = result.get('customer', {})
+                new_tokens = generate_tokens(updated_customer, ROLE_CUSTOMER)
+                return Response({
+                    **result,
+                    'access_token': new_tokens['access_token'],
+                    'user': {
+                        'user_id':  updated_customer.get('id'),
+                        'email':    updated_customer.get('email'),
+                        'name':     updated_customer.get('name'),
+                        'phone':    updated_customer.get('phone'),
+                        'address':  updated_customer.get('address'),
+                        'role':     ROLE_CUSTOMER,
+                    },
+                })
+            return Response(result or {'error': 'Update failed'}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class AddressListView(APIView):
@@ -661,3 +699,11 @@ class ChatbotView(APIView):
             status=status.HTTP_504_GATEWAY_TIMEOUT
         )
 
+
+class ChatHistoryView(APIView):
+    """GET: Load chat history for a session."""
+
+    @require_auth
+    def get(self, request, session_id):
+        result = RecommenderService.chat_history(session_id)
+        return Response(result or {'messages': []})

@@ -297,6 +297,10 @@ class StaffService:
     def get_staff(cls, staff_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/staff/{staff_id}/")
 
+    @classmethod
+    def update_staff(cls, staff_id, data):
+        return ServiceClient.put(f"{cls.BASE_URL}/api/staff/{staff_id}/", data)
+
 
 class PayService:
     BASE_URL = getattr(settings, 'PAY_SERVICE_URL', 'http://pay-service:8008')
@@ -358,4 +362,8 @@ class RecommenderService:
     def chatbot(cls, data):
         # Chatbot can take longer on first request (model/index lazy load), so use longer timeout.
         return ServiceClient.post(f"{cls.BASE_URL}/api/ai/chatbot/", data, timeout=30)
+
+    @classmethod
+    def chat_history(cls, session_id):
+        return ServiceClient.get(f"{cls.BASE_URL}/api/ai/chatbot/history/{session_id}/")
 

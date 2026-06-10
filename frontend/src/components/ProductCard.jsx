@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FiShoppingCart } from 'react-icons/fi';
+import { FiShoppingCart, FiAlertTriangle } from 'react-icons/fi';
 import { cartAPI } from '../api';
 import { useAuth } from '../contexts/AuthContext';
 import { useCart } from '../contexts/CartContext';
@@ -11,6 +12,7 @@ const DOMAIN_BADGE = { BOOK: 'badge-book', ELECTRONICS: 'badge-electronics', FAS
 export default function ProductCard({ product }) {
   const { isAuthenticated, role } = useAuth();
   const { cartCount, setCartCount } = useCart();
+  const [imgError, setImgError] = useState(false);
   const domain = product.domain || 'BOOK';
   const icon = DOMAIN_ICONS[domain] || '📦';
   const price = Number(product.price || 0);
@@ -33,10 +35,19 @@ export default function ProductCard({ product }) {
   return (
     <Link to={`/products/${product.id}`} className="card product-card">
       <div className="product-image">
-        {product.image_url ? (
-          <img src={product.image_url} alt={product.name} />
+        {product.image_url && !imgError ? (
+          <img src={product.image_url} alt={product.name} onError={() => setImgError(true)} />
         ) : (
-          <span>{icon}</span>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+            {product.image_url && imgError ? (
+              <>
+                <FiAlertTriangle size={32} color="rgba(255,255,255,0.2)" />
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Không tải được ảnh</span>
+              </>
+            ) : (
+              <span>{icon}</span>
+            )}
+          </div>
         )}
       </div>
       <div className="product-info">

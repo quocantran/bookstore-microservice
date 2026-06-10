@@ -54,4 +54,5 @@ urlpatterns = [
 
     # ── AI ────────────────────────────────────────────
     path('api/ai/chatbot/', views.ChatbotView.as_view(), name='chatbot'),
+    path('api/ai/chatbot/history/<str:session_id>/', views.ChatHistoryView.as_view(), name='chat-history'),
 ]
