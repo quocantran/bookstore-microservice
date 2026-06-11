@@ -448,10 +448,34 @@ class ChatbotView(APIView):
                     query, search_results, chat_history=history, intent=intent)
 
                 product_limit = 5 if intent in ('recommendation', 'general') else 3
-                related_products = [
-                    {'id': m['id'], 'name': m['name'], 'price': m['price'],
-                     'score': round(sc, 3)} for m, sc in search_results[:product_limit]
-                ]
+                top_results = search_results[:product_limit]
+                top_pids = [m['id'] for m, _ in top_results]
+                
+                # Fetch full product details dynamically to get latest image_url & domain without retraining index
+                fetched_products = _fetch_products_by_ids(top_pids)
+                fetched_map = {p['id']: p for p in fetched_products}
+                
+                related_products = []
+                for m, sc in top_results:
+                    p_detail = fetched_map.get(m['id'])
+                    if p_detail:
+                        related_products.append({
+                            'id': m['id'],
+                            'name': m['name'],
+                            'price': m['price'],
+                            'domain': p_detail.get('domain', ''),
+                            'image_url': p_detail.get('image_url', ''),
+                            'score': round(sc, 3)
+                        })
+                    else:
+                        related_products.append({
+                            'id': m['id'],
+                            'name': m['name'],
+                            'price': m['price'],
+                            'domain': m.get('domain', ''),
+                            'image_url': m.get('image_url', ''),
+                            'score': round(sc, 3)
+                        })
             else:
                 if not (FAISS_INDEX_PATH.exists() and PRODUCT_META_PATH.exists()):
                     response_text = (

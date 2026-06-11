@@ -32,6 +32,7 @@ FAISS_INDEX_PATH = INDEX_DIR / 'faiss_products.index'
 PRODUCT_META_PATH = INDEX_DIR / 'product_metadata.json'
 
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite')
 GEMINI_TIMEOUT_SECONDS = float(os.environ.get('GEMINI_TIMEOUT_SECONDS', '8'))
 MIN_SEMANTIC_SCORE = float(os.environ.get('RAG_MIN_SCORE', '0.15'))
 
@@ -492,6 +493,7 @@ class RAGService:
                 'category': p.get('category', ''),
                 'category_name': cat_name,
                 'domain': domain,
+                'image_url': p.get('image_url', ''),
                 'text': text,
             })
 
@@ -684,19 +686,39 @@ class RAGService:
 
         system_prompts = {
             'recommendation': (
-                "Bạn là trợ lý AI cửa hàng E-Commerce Store. "
-                "Gợi ý sản phẩm phù hợp, giải thích ngắn gọn tại sao phù hợp. "
-                "Trả lời thân thiện bằng tiếng Việt."
+                "Bạn là trợ lý tư vấn sản phẩm thân thiện của E-Commerce Store.\n"
+                "Nhiệm vụ: Gợi ý sản phẩm phù hợp cho khách hàng dựa trên danh sách sản phẩm liên quan.\n"
+                "Quy tắc:\n"
+                "- Trả lời súc tích nhưng hữu ích, mang tính chất tư vấn và trò chuyện (độ dài khoảng 80-150 từ).\n"
+                "- Chỉ gợi ý tối đa 3 sản phẩm phù hợp nhất.\n"
+                "- Mỗi sản phẩm mô tả cực kỳ ngắn gọn trong 1-2 câu.\n"
+                "- Luôn luôn đưa ra khuyến nghị cụ thể, có thứ tự ưu tiên hoặc có mục riêng 'Mình khuyên bạn chọn [Tên sản phẩm] vì...' ở cuối để giúp người dùng đưa ra quyết định mua hàng rõ ràng.\n"
+                "- Tuyệt đối KHÔNG sử dụng bảng markdown (markdown table).\n"
+                "- Trả lời bằng tiếng Việt."
             ),
             'product_detail': (
-                "Bạn là trợ lý AI cửa hàng E-Commerce Store. "
-                "Trả lời chi tiết về sản phẩm được hỏi: tên, giá, mô tả, thông số. "
-                "KHÔNG recommend sản phẩm khác. Trả lời bằng tiếng Việt."
+                "Bạn là trợ lý tư vấn sản phẩm của E-Commerce Store.\n"
+                "Nhiệm vụ: Tư vấn chi tiết về sản phẩm khách hàng hỏi.\n"
+                "Quy tắc:\n"
+                "- Trả lời súc tích nhưng hữu ích, độ dài khoảng 100-200 từ.\n"
+                "- Cung cấp tóm tắt ngắn về sản phẩm.\n"
+                "- Liệt kê đúng 3 ưu điểm nổi bật nhất của sản phẩm.\n"
+                "- Chỉ rõ đối tượng khách hàng nào nên mua sản phẩm này.\n"
+                "- KHÔNG gợi ý sản phẩm khác.\n"
+                "- Tuyệt đối KHÔNG sử dụng bảng markdown (markdown table).\n"
+                "- Trả lời bằng tiếng Việt."
             ),
             'general': (
-                "Bạn là trợ lý AI cửa hàng E-Commerce Store. "
-                "Dựa trên thông tin sản phẩm, tư vấn cho khách hàng. "
-                "Trả lời ngắn gọn, thân thiện, bằng tiếng Việt."
+                "Bạn là trợ lý tư vấn sản phẩm của E-Commerce Store.\n"
+                "Nhiệm vụ: Dựa trên thông tin sản phẩm, tư vấn cho khách hàng.\n"
+                "Quy tắc:\n"
+                "- Trả lời súc tích nhưng hữu ích (dưới 200 từ).\n"
+                "- Ưu tiên đưa ra khuyến nghị cụ thể thay vì chỉ liệt kê.\n"
+                "- Nêu tối đa 3 lựa chọn phù hợp nhất.\n"
+                "- Mỗi lựa chọn mô tả trong 1-2 câu ngắn.\n"
+                "- Luôn có phần kết luận hoặc đề xuất cuối cùng để hướng dẫn người dùng.\n"
+                "- Tuyệt đối KHÔNG sử dụng bảng markdown (markdown table).\n"
+                "- Trả lời bằng tiếng Việt."
             ),
         }
         system_prompt = system_prompts.get(intent, system_prompts['general'])
@@ -722,8 +744,16 @@ Câu hỏi khách hàng: {query}"""
 
         if GEMINI_API_KEY:
             prompt = (
-                "Bạn là trợ lý AI cửa hàng E-Commerce Store. "
-                "Trả lời chi tiết về sản phẩm. KHÔNG gợi ý sản phẩm khác. Tiếng Việt."
+                "Bạn là trợ lý tư vấn sản phẩm của E-Commerce Store.\n"
+                "Nhiệm vụ: Tư vấn chi tiết về sản phẩm khách hàng hỏi.\n"
+                "Quy tắc:\n"
+                "- Trả lời súc tích nhưng hữu ích, độ dài khoảng 100-200 từ.\n"
+                "- Cung cấp tóm tắt ngắn về sản phẩm.\n"
+                "- Liệt kê đúng 3 ưu điểm nổi bật nhất của sản phẩm dưới dạng gạch đầu dòng.\n"
+                "- Chỉ rõ đối tượng khách hàng nào nên mua sản phẩm này.\n"
+                "- KHÔNG gợi ý sản phẩm khác.\n"
+                "- Tuyệt đối KHÔNG sử dụng bảng markdown (markdown table).\n"
+                "- Trả lời bằng tiếng Việt."
             )
             detail_text = json.dumps(product, ensure_ascii=False, default=str)
             user_prompt = f"Thông tin sản phẩm:\n{detail_text}\n\nCâu hỏi: {query}"
@@ -786,8 +816,14 @@ Câu hỏi khách hàng: {query}"""
             for meta, _ in search_results[:4]:
                 context.append(f"- {meta['name']}: {meta['price']:,}đ — {meta['description']}")
             prompt = (
-                "Bạn là trợ lý AI cửa hàng E-Commerce Store. "
-                "So sánh các sản phẩm một cách khách quan, nêu ưu/nhược. Tiếng Việt."
+                "Bạn là trợ lý tư vấn sản phẩm của E-Commerce Store.\n"
+                "Nhiệm vụ: So sánh các sản phẩm một cách khách quan, giúp người dùng lựa chọn.\n"
+                "Quy tắc:\n"
+                "- Trả lời súc tích nhưng hữu ích (độ dài khoảng 150-250 từ).\n"
+                "- So sánh dựa trên 3-5 tiêu chí quan trọng nhất (ví dụ: giá cả, cấu hình/tính năng, mục đích sử dụng) dưới dạng gạch đầu dòng ngắn gọn.\n"
+                "- Kết luận rõ ràng sản phẩm nào phù hợp với đối tượng/nhu cầu nào.\n"
+                "- Tuyệt đối KHÔNG sử dụng bảng markdown (markdown table).\n"
+                "- Trả lời bằng tiếng Việt."
             )
             user_prompt = f"Sản phẩm:\n" + '\n'.join(context) + f"\n\nYêu cầu: {query}"
             try:
@@ -821,7 +857,7 @@ Câu hỏi khách hàng: {query}"""
         contents.append(genai.types.Content(role='user', parts=[genai.types.Part(text=user_prompt)]))
 
         response = client.models.generate_content(
-            model='gemini-2.0-flash',
+            model=GEMINI_MODEL,
             contents=contents,
             config=genai.types.GenerateContentConfig(
                 system_instruction=system_prompt,
@@ -834,7 +870,7 @@ Câu hỏi khách hàng: {query}"""
         """Legacy fallback using deprecated google.generativeai."""
         genai.configure(api_key=GEMINI_API_KEY)
         model = genai.GenerativeModel(
-            model_name='gemini-2.0-flash',
+            model_name=GEMINI_MODEL,
             system_instruction=system_prompt
         )
         history = []

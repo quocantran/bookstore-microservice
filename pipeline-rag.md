@@ -1,14 +1,14 @@
 # RAG Pipeline — Mô tả chi tiết luồng xử lý code
 
 ## Tổng quan
-File `pipeline_rag.py` (~300 dòng) là phiên bản rút gọn của `rag_service.py` (~891 dòng), giữ nguyên toàn bộ core logic của RAG Pipeline. Pipeline xử lý chatbot theo 4 bước chính:
+File `pipeline_rag.py` (~360 dòng) là phiên bản rút gọn của `rag_service.py` (~891 dòng), giữ nguyên toàn bộ core logic của RAG Pipeline. Pipeline xử lý chatbot theo 4 bước chính:
 
 ```
 User Query → Intent Classification → Retrieval (FAISS) → Generation (Gemini LLM)
 ```
 
 ## Bước 1: Intent Classification (Rule-based)
-**Hàm:** `detect_intent(query)` — Dòng 61–67
+**Hàm:** `detect_intent(query)` — Dòng 58–65 (`pipeline_rag.py`) / Dòng 611–618 (`rag_service.py`)
 
 Khi nhận câu hỏi từ người dùng, hệ thống phân loại intent trước khi quyết định pipeline xử lý:
 
@@ -26,13 +26,13 @@ Khi nhận câu hỏi từ người dùng, hệ thống phân loại intent trư
 | general        | (fallback)                                | FAISS search → LLM         |
 
 ## Bước 2: Build FAISS Vector Index
-**Hàm:** `build_index(products)` — Dòng 83–119
+**Hàm:** `build_index(products)` — Dòng 83–131 (`pipeline_rag.py`) / Dòng 426–521 (`rag_service.py`)
 
 Chạy **1 lần** khi import dữ liệu sản phẩm mới:
 
 1. **Tạo text representation** cho mỗi sản phẩm bằng cách nối:
    - `name | description | Domain: {domain} | Category: {category}`
-   - Domain-specific fields: author (sách), brand (điện tử), material (thời trang)
+   - Domain-specific fields: author, publisher (sách), brand, ram, storage, display, processor (điện tử), material, color (thời trang)
 
 2. **Encode** toàn bộ text thành vectors bằng SentenceTransformer:
    - Model: `paraphrase-multilingual-MiniLM-L12-v2` (hỗ trợ tiếng Việt)
@@ -47,7 +47,7 @@ Chạy **1 lần** khi import dữ liệu sản phẩm mới:
    - `ai_models/product_metadata.json` — Metadata kèm theo (id, name, price, ...)
 
 ## Bước 3: Semantic Retrieval
-**Hàm:** `search(query, top_k=5)` — Dòng 134–175
+**Hàm:** `search(query, top_k=5)` — Dòng 150–190 (`pipeline_rag.py`) / Dòng 523–609 (`rag_service.py`)
 
 Khi user gửi query, pipeline retrieval chạy qua 5 sub-step:
 
@@ -82,7 +82,7 @@ scores, indices = index.search(query_embedding, search_k)  # search_k = top_k ×
 Nếu SentenceTransformer không load được, hệ thống tự động chuyển sang **TF-IDF + Cosine Similarity** (`_semantic_search_with_tfidf`) — đảm bảo chatbot vẫn hoạt động.
 
 ## Bước 4: Response Generation
-**Hàm:** `generate_response(query, search_results, chat_history, intent)` — Dòng 180–224
+**Hàm:** `generate_response(query, search_results, chat_history, intent)` — Dòng 195–240 (`pipeline_rag.py`) / Dòng 655–715 (`rag_service.py`)
 
 Pipeline generation routing theo intent:
 
@@ -105,7 +105,7 @@ Pipeline generation routing theo intent:
 2. **Chọn system prompt** theo intent (recommendation / compare / general)
 3. **Gọi Gemini 2.0 Flash** (`_generate_with_gemini`):
    - Truyền system prompt + context + user query
-   - Kèm chat history (tối đa 6 tin nhắn gần nhất từ ChatSession)
+   - Kèm chat history (views.py lấy 10 tin từ DB, Gemini nhận tối đa 6 tin `chat_history[-6:]`)
    - Temperature: 0.7 (cân bằng creativity vs accuracy)
 
 ### 4d. Fallback multi-tier (khi LLM unavailable)
@@ -116,7 +116,7 @@ Gemini API → Dynamic Response Templates → TF-IDF Fallback
 - Chatbot **luôn trả lời được** ngay cả khi Gemini down
 
 ## Lazy Loading & Thread Safety
-**Hàm:** `_ensure_loaded()` — Dòng 122–130
+**Hàm:** `_ensure_loaded()` — Dòng 134–145 (`pipeline_rag.py`) / Dòng 223–284 (`rag_service.py`)
 
 - FAISS index + embedding model **chỉ được tải khi có request đầu tiên** (không tải lúc startup)
 - Sử dụng `threading.Lock()` đảm bảo thread-safe trong Django multi-thread
@@ -124,7 +124,7 @@ Gemini API → Dynamic Response Templates → TF-IDF Fallback
 
 ## Singleton Pattern
 ```python
-rag_service = RAGService()  # Dòng 306
+rag_service = RAGService()  # Dòng 359 (pipeline_rag.py) / Dòng 890 (rag_service.py)
 ```
 Toàn bộ service dùng chung 1 instance — đảm bảo FAISS index chỉ load 1 lần vào memory.
 
@@ -257,7 +257,7 @@ Gemini là Large Language Model của Google DeepMind. Hệ thống dùng **Gemi
 ### 4.3 Cấu hình trong code
 ```python
 response = client.models.generate_content(
-    model='gemini-2.0-flash',
+    model='gemini-2.5-flash',
     contents=contents,             # user prompt + chat history
     config=GenerateContentConfig(
         system_instruction=system_prompt,  # role-based prompt
@@ -489,8 +489,8 @@ except Exception:
 ### 11.1 Lưu trữ hội thoại
 ```python
 class ChatSession(Model):    # Phiên chat
-    session_id = CharField()  # UUID ngắn
-    user_id = IntegerField()  # Liên kết user (nếu đăng nhập)
+    session_id = CharField(max_length=64, unique=True)  # UUID ngắn
+    user_id = IntegerField(null=True, blank=True)       # Liên kết user (nếu đăng nhập)
 
 class ChatMessage(Model):    # Tin nhắn trong phiên
     session = ForeignKey(ChatSession)
@@ -499,7 +499,7 @@ class ChatMessage(Model):    # Tin nhắn trong phiên
 ```
 
 ### 11.2 Multi-turn Context
-Gemini nhận **6 tin nhắn gần nhất** từ session → hiểu ngữ cảnh hội thoại:
+`views.py` lấy **10 tin nhắn gần nhất** từ DB (`session.messages.order_by('-created_at')[:10]`), sau đó đảo ngược thứ tự. Gemini nhận **tối đa 6 tin** (`chat_history[-6:]`) → hiểu ngữ cảnh hội thoại:
 ```
 User: "Tôi muốn mua laptop"
 Bot:  "Đây là các laptop phù hợp: ..."
@@ -601,3 +601,53 @@ UserBehavior.objects.create(user_id=uid, product_id=pid, action='view')
 | LSTM Training (sequence) | ❌ | ❌ | ✅ |
 | Neo4j Graph (weighted edges) | ❌ | ❌ | ✅ |
 | Hybrid Recommend (sequence input) | ❌ | ✅ (exclude) | ✅ |
+
+---
+
+## 14. Trả lời nhanh — Câu hỏi vấn đáp (30 giây)
+
+**Q1: RAG là gì? Tại sao dùng RAG thay vì fine-tune LLM?**
+→ RAG = Retrieval-Augmented Generation. Tìm dữ liệu thật từ FAISS trước, đưa làm context cho LLM sinh câu trả lời. Không cần fine-tune vì: cập nhật data chỉ cần rebuild index (vài giây), tránh hallucination, chi phí thấp.
+
+**Q2: FAISS dùng index gì? Tại sao chọn IndexFlatIP?**
+→ Dùng `IndexFlatIP` (Inner Product). Vì vectors đã normalize (L2=1), Inner Product ≡ Cosine Similarity. Dataset nhỏ (~30-100 SP) nên exact search đủ nhanh (<1ms), không cần approximate (IVF/HNSW).
+
+**Q3: Embedding model nào? Output bao nhiêu chiều?**
+→ `paraphrase-multilingual-MiniLM-L12-v2` — 384 chiều, hỗ trợ 50+ ngôn ngữ (tiếng Việt), ~120MB, 12 Transformer layers.
+
+**Q4: Query Expansion là gì? Tại sao cần?**
+→ Thêm aliases (Việt + Anh) vào query trước khi encode. VD: "laptop rẻ" → "laptop rẻ laptop macbook máy tính xách tay". Vì embedding model thiên tiếng Anh, expansion giúp match chính xác hơn.
+
+**Q5: Chatbot detect intent bằng cách nào?**
+→ Rule-based keyword matching: normalize query (lowercase, bỏ dấu) → so khớp với từ điển `CONVERSATION_INTENTS`. Trả về 1 trong 6 intent: greeting, product_detail, price_query, recommendation, compare, general.
+
+**Q6: Khi Gemini API down thì chatbot có chết không?**
+→ Không. Fallback 3 tier: Gemini API → Dynamic Response Templates (random text kèm data FAISS) → TF-IDF Search. Chatbot **luôn trả lời được**.
+
+**Q7: TF-IDF fallback kích hoạt khi nào?**
+→ Khi SentenceTransformer không load được (thiếu RAM, dependency lỗi). Hệ thống tự chuyển sang `TfidfVectorizer(ngram_range=(1,2))` + cosine similarity. Không hiểu ngữ nghĩa nhưng đảm bảo hoạt động.
+
+**Q8: Chatbot có cá nhân hóa không? Cơ chế?**
+→ Có. Khi user đăng nhập + intent=recommendation: lấy ViewEvent + PurchaseEvent → build user profile (domain/category) → boost score SP cùng domain +15%, giảm SP đã mua ×0.3.
+
+**Q9: Chat history hoạt động thế nào?**
+→ views.py lấy 10 tin nhắn gần nhất từ DB (ChatMessage), đảo ngược thứ tự. Gemini nhận tối đa 6 tin (`chat_history[-6:]`). Giúp Gemini hiểu ngữ cảnh multi-turn.
+
+**Q10: Lazy loading là gì? Tại sao cần?**
+→ FAISS index + embedding model chỉ tải khi có request đầu tiên (không tải lúc startup). Dùng `threading.Lock()` thread-safe. Giảm thời gian khởi động service từ ~30s xuống <1s.
+
+**Q11: Hybrid Recommendation công thức là gì?**
+→ `final_score = 0.4 × LSTM + 0.35 × Graph + 0.25 × RAG`. LSTM dùng sequence prediction, Graph dùng Neo4j traversal, RAG dùng semantic search. Normalize scores về [0,1] trước khi combine.
+
+**Q12: Neo4j dùng weight gì cho behavior edges?**
+→ `weight = 1×view + 3×add_to_cart + 5×purchase`. Purchase trọng số cao nhất (5) vì thể hiện intent mua mạnh nhất.
+
+**Q13: SIMILAR edges trong Neo4j xây dựng bằng cách nào?**
+→ 2 cách: (1) Same category — 2 SP cùng Category node → score=1.0; (2) Co-purchase — users cùng mua 2 SP → score=co_buyers×0.5. Dùng MERGE để tránh duplicate.
+
+**Q14: Tại sao giữ cả 3 bảng ViewEvent, PurchaseEvent, UserBehavior?**
+→ Backward compatibility (API cũ vẫn dùng), PurchaseEvent có `order_id` cho co-purchase detection (UserBehavior không có), ViewEvent cho phép `customer_id=null` track anonymous, tách biệt concern.
+
+**Q15: LSTM model kiến trúc gì? Có gì đặc biệt?**
+→ 2-layer LSTM, dual embedding: product_emb(32) + action_emb(8) = 40 chiều input. Phân biệt view (quan tâm nhẹ) vs purchase (quan tâm mạnh). Early stopping theo HitRate@5, weighted CrossEntropy + label smoothing 0.1.
+

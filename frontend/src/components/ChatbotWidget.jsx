@@ -3,6 +3,313 @@ import { aiAPI } from '../api';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
+const parseInlineMarkdown = (text) => {
+  if (!text) return '';
+  const parts = [];
+  let remaining = text;
+  let keyCounter = 0;
+  
+  while (remaining) {
+    const boldIndex = remaining.indexOf('**');
+    const codeIndex = remaining.indexOf('`');
+    
+    if (boldIndex !== -1 && (codeIndex === -1 || boldIndex < codeIndex)) {
+      if (boldIndex > 0) {
+        parts.push(remaining.substring(0, boldIndex));
+      }
+      const rest = remaining.substring(boldIndex + 2);
+      const closeIndex = rest.indexOf('**');
+      if (closeIndex !== -1) {
+        parts.push(<strong key={`bold-${keyCounter++}`} style={{ color: '#00e58f', fontWeight: 'bold' }}>{rest.substring(0, closeIndex)}</strong>);
+        remaining = rest.substring(closeIndex + 2);
+      } else {
+        parts.push('**');
+        remaining = rest;
+      }
+    } else if (codeIndex !== -1) {
+      if (codeIndex > 0) {
+        parts.push(remaining.substring(0, codeIndex));
+      }
+      const rest = remaining.substring(codeIndex + 1);
+      const closeIndex = rest.indexOf('`');
+      if (closeIndex !== -1) {
+        parts.push(<code key={`code-${keyCounter++}`} style={{ backgroundColor: 'rgba(255,255,255,0.1)', padding: '2px 4px', borderRadius: '4px', fontFamily: 'monospace', fontSize: '0.9em', color: '#ff79c6' }}>{rest.substring(0, closeIndex)}</code>);
+        remaining = rest.substring(closeIndex + 1);
+      } else {
+        parts.push('`');
+        remaining = rest;
+      }
+    } else {
+      parts.push(remaining);
+      break;
+    }
+  }
+  return parts;
+};
+
+const renderMarkdown = (text) => {
+  if (!text) return '';
+  
+  const lines = text.split('\n');
+  let inTable = false;
+  let tableHeader = null;
+  let tableRows = [];
+  let inCodeBlock = false;
+  let codeBlockContent = [];
+  const rendered = [];
+  
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    
+    // Handle code blocks
+    if (lines[i].trim().startsWith('```')) {
+      if (!inCodeBlock) {
+        inCodeBlock = true;
+      } else {
+        rendered.push(
+          <pre key={`codeblock-${i}`} style={{ backgroundColor: '#121220', padding: '12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', overflowX: 'auto', fontFamily: 'monospace', fontSize: '0.85rem', color: '#f8f8f2', margin: '12px 0' }}>
+            <code>{codeBlockContent.join('\n')}</code>
+          </pre>
+        );
+        inCodeBlock = false;
+        codeBlockContent = [];
+      }
+      continue;
+    }
+    
+    if (inCodeBlock) {
+      codeBlockContent.push(lines[i]);
+      continue;
+    }
+    
+    // Handle tables
+    if (line.startsWith('|') && line.endsWith('|')) {
+      const cells = line.split('|').map(c => c.trim()).filter((c, idx, arr) => idx > 0 && idx < arr.length - 1);
+      if (!inTable) {
+        inTable = true;
+        tableHeader = cells;
+      } else {
+        if (cells.every(c => /^:?-+:?$/.test(c))) {
+          continue;
+        }
+        tableRows.push(cells);
+      }
+      continue;
+    } else {
+      if (inTable && tableHeader) {
+        rendered.push(
+          <div key={`table-${i}`} style={{ overflowX: 'auto', margin: '12px 0', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', width: '100%' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left', backgroundColor: '#16162a' }}>
+              <thead>
+                <tr style={{ borderBottom: '2px solid rgba(0, 255, 136, 0.4)', background: 'rgba(0, 255, 136, 0.05)' }}>
+                  {tableHeader.map((h, idx) => (
+                    <th key={idx} style={{ padding: '8px 12px', fontWeight: '600', color: '#00e58f' }}>{parseInlineMarkdown(h)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((row, rIdx) => (
+                  <tr key={rIdx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
+                    {row.map((cell, cIdx) => (
+                      <td key={cIdx} style={{ padding: '8px 12px', color: '#e2e8f0' }}>{parseInlineMarkdown(cell)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        inTable = false;
+        tableHeader = null;
+        tableRows = [];
+      }
+    }
+    
+    if (line === '---') {
+      rendered.push(<hr key={`hr-${i}`} style={{ border: 'none', borderTop: '1px solid rgba(255,255,255,0.1)', margin: '16px 0' }} />);
+      continue;
+    }
+    
+    if (line.startsWith('###')) {
+      rendered.push(<h4 key={`h4-${i}`} style={{ color: '#00e58f', margin: '14px 0 6px 0', fontSize: '1.05rem', fontWeight: '600' }}>{parseInlineMarkdown(line.substring(3).trim())}</h4>);
+      continue;
+    }
+    
+    if (line.startsWith('##')) {
+      rendered.push(<h3 key={`h3-${i}`} style={{ color: '#00e58f', margin: '16px 0 8px 0', fontSize: '1.15rem', fontWeight: '600' }}>{parseInlineMarkdown(line.substring(2).trim())}</h3>);
+      continue;
+    }
+
+    if (line.startsWith('#')) {
+      rendered.push(<h2 key={`h2-${i}`} style={{ color: '#00e58f', margin: '18px 0 10px 0', fontSize: '1.25rem', fontWeight: '700' }}>{parseInlineMarkdown(line.substring(1).trim())}</h2>);
+      continue;
+    }
+    
+    if (line.startsWith('*') || line.startsWith('-')) {
+      const content = line.substring(1).trim();
+      rendered.push(
+        <ul key={`ul-${i}`} style={{ margin: '4px 0', paddingLeft: '20px', listStyleType: 'disc' }}>
+          <li style={{ color: '#e2e8f0', margin: '3px 0' }}>{parseInlineMarkdown(content)}</li>
+        </ul>
+      );
+      continue;
+    }
+    
+    const numMatch = line.match(/^\d+\.\s+(.*)/);
+    if (numMatch) {
+      const content = numMatch[1];
+      rendered.push(
+        <ol key={`ol-${i}`} style={{ margin: '4px 0', paddingLeft: '20px', listStyleType: 'decimal' }}>
+          <li style={{ color: '#e2e8f0', margin: '3px 0' }}>{parseInlineMarkdown(content)}</li>
+        </ol>
+      );
+      continue;
+    }
+    
+    if (line) {
+      rendered.push(<p key={`p-${i}`} style={{ margin: '8px 0', color: '#e2e8f0', minHeight: '1em' }}>{parseInlineMarkdown(line)}</p>);
+    } else {
+      rendered.push(<div key={`empty-${i}`} style={{ height: '8px' }} />);
+    }
+  }
+  
+  if (inTable && tableHeader) {
+    rendered.push(
+      <div key="table-end" style={{ overflowX: 'auto', margin: '12px 0', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)', width: '100%' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left', backgroundColor: '#16162a' }}>
+          <thead>
+            <tr style={{ borderBottom: '2px solid rgba(0, 255, 136, 0.4)', background: 'rgba(0, 255, 136, 0.05)' }}>
+              {tableHeader.map((h, idx) => (
+                <th key={idx} style={{ padding: '8px 12px', fontWeight: '600', color: '#00e58f' }}>{parseInlineMarkdown(h)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {tableRows.map((row, rIdx) => (
+              <tr key={rIdx} style={{ borderBottom: '1px solid rgba(255,255,255,0.05)', backgroundColor: rIdx % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.02)' }}>
+                {row.map((cell, cIdx) => (
+                  <td key={cIdx} style={{ padding: '8px 12px', color: '#e2e8f0' }}>{parseInlineMarkdown(cell)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  }
+  
+  return rendered;
+};
+
+const ChatbotProductCard = ({ product }) => {
+  const [imgError, setImgError] = useState(false);
+  const domain = product.domain || 'BOOK';
+  const DOMAIN_ICONS = { BOOK: '📚', ELECTRONICS: '💻', FASHION: '👗' };
+  const DOMAIN_BADGE_STYLE = {
+    BOOK: { background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa' },
+    ELECTRONICS: { background: 'rgba(16, 185, 129, 0.15)', color: '#34d399' },
+    FASHION: { background: 'rgba(236, 72, 153, 0.15)', color: '#f472b6' }
+  };
+  const badgeStyle = DOMAIN_BADGE_STYLE[domain] || { background: 'rgba(255,255,255,0.1)', color: '#fff' };
+  const icon = DOMAIN_ICONS[domain] || '📦';
+  const price = Number(product.price || 0);
+
+  return (
+    <Link 
+      to={`/products/${product.id}`} 
+      style={{
+        textDecoration: 'none',
+        backgroundColor: '#1b1b32',
+        border: '1px solid rgba(255, 255, 255, 0.08)',
+        borderRadius: '12px',
+        padding: '12px',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '14px',
+        transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+        cursor: 'pointer',
+        boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
+        position: 'relative',
+        overflow: 'hidden',
+        width: '100%',
+        boxSizing: 'border-box'
+      }}
+      onMouseOver={e => {
+        e.currentTarget.style.borderColor = '#00e58f';
+        e.currentTarget.style.transform = 'translateY(-2px)';
+        e.currentTarget.style.boxShadow = '0 6px 20px rgba(0, 229, 143, 0.15)';
+      }}
+      onMouseOut={e => {
+        e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.08)';
+        e.currentTarget.style.transform = 'translateY(0)';
+        e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.2)';
+      }}
+    >
+      {/* Product Image */}
+      <div style={{
+        width: '56px',
+        height: '56px',
+        borderRadius: '8px',
+        backgroundColor: '#121220',
+        overflow: 'hidden',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        border: '1px solid rgba(255, 255, 255, 0.05)'
+      }}>
+        {product.image_url && !imgError ? (
+          <img 
+            src={product.image_url} 
+            alt={product.name} 
+            onError={() => setImgError(true)} 
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        ) : (
+          <span style={{ fontSize: '1.5rem' }}>{icon}</span>
+        )}
+      </div>
+
+      {/* Product Info */}
+      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+          <span style={{
+            display: 'inline-flex',
+            padding: '2px 6px',
+            borderRadius: '4px',
+            fontSize: '0.62rem',
+            fontWeight: '700',
+            textTransform: 'uppercase',
+            letterSpacing: '0.5px',
+            ...badgeStyle
+          }}>
+            {domain}
+          </span>
+          {product.score !== undefined && (
+            <span style={{ fontSize: '0.65rem', color: 'rgba(255, 255, 255, 0.4)' }}>
+              Match: {Math.round(product.score * 100)}%
+            </span>
+          )}
+        </div>
+        <h4 style={{ 
+          margin: 0, 
+          color: 'white', 
+          fontSize: '0.88rem', 
+          fontWeight: '600',
+          whiteSpace: 'nowrap', 
+          overflow: 'hidden', 
+          textOverflow: 'ellipsis' 
+        }}>
+          {product.name}
+        </h4>
+        <span style={{ color: '#00e58f', fontSize: '0.92rem', fontWeight: '700' }}>
+          {price.toLocaleString('vi-VN')}₫
+        </span>
+      </div>
+    </Link>
+  );
+};
+
 const ChatbotWidget = () => {
   const { isAuthenticated } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
@@ -247,9 +554,10 @@ const ChatbotWidget = () => {
                 color: msg.isError ? '#ff6b6b' : 'white',
                 fontSize: '0.95rem',
                 lineHeight: '1.5',
-                boxShadow: '0 4px 15px rgba(0,0,0,0.1)'
+                boxShadow: '0 4px 15px rgba(0,0,0,0.1)',
+                whiteSpace: 'pre-wrap'
               }}>
-                {msg.text}
+                {msg.sender === 'bot' ? renderMarkdown(msg.text) : msg.text}
               </div>
               
               {/* Render Product Recommendations if any */}
@@ -262,41 +570,7 @@ const ChatbotWidget = () => {
                   width: '90%'
                 }}>
                   {msg.products.map(p => (
-                    <Link to={`/products/${p.id}`} key={p.id} style={{
-                      textDecoration: 'none',
-                      backgroundColor: '#1a1a2e',
-                      border: '1px solid rgba(0, 255, 136, 0.3)',
-                      borderRadius: '8px',
-                      padding: '10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '12px',
-                      transition: 'all 0.2s',
-                      cursor: 'pointer'
-                    }}
-                    onMouseOver={e => e.currentTarget.style.borderColor = 'var(--primary-color)'}
-                    onMouseOut={e => e.currentTarget.style.borderColor = 'rgba(0, 255, 136, 0.3)'}
-                    >
-                      <div style={{
-                        width: '40px',
-                        height: '40px',
-                        backgroundColor: '#2a2a3e',
-                        borderRadius: '6px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: 'var(--text-muted)',
-                        fontSize: '0.8rem'
-                      }}>
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <h4 style={{ margin: 0, color: 'white', fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.name}</h4>
-                        <span style={{ color: 'var(--primary-color)', fontSize: '0.85rem', fontWeight: 600 }}>
-                          {Number(p.price).toLocaleString()}đ
-                        </span>
-                      </div>
-                    </Link>
+                    <ChatbotProductCard key={p.id} product={p} />
                   ))}
                 </div>
               )}

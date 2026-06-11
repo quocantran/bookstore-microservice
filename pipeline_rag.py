@@ -22,6 +22,7 @@ FAISS_INDEX_PATH = INDEX_DIR / 'faiss_products.index'       # Vector index lưu 
 PRODUCT_META_PATH = INDEX_DIR / 'product_metadata.json'     # Metadata sản phẩm kèm theo
 
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite')
 MIN_SEMANTIC_SCORE = float(os.environ.get('RAG_MIN_SCORE', '0.15'))
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -258,7 +259,7 @@ class RAGService:
         ))
 
         response = client.models.generate_content(
-            model='gemini-2.0-flash',
+            model=GEMINI_MODEL,
             contents=contents,
             config=genai.types.GenerateContentConfig(
                 system_instruction=system_prompt,
