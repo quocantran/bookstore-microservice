@@ -103,6 +103,11 @@ export const shippingAPI = {
 // Admin
 export const adminAPI = {
   customers: () => api.get('/admin/customers/'),
+  customerDetail: (id) => api.get(`/admin/customers/${id}/`),
+  staffList: () => api.get('/admin/staff/'),
+  staffCreate: (data) => api.post('/admin/staff/', data),
+  staffDetail: (id) => api.get(`/admin/staff/${id}/`),
+  staffDelete: (id) => api.delete(`/admin/staff/${id}/`),
 };
 
 // Payments
@@ -121,10 +126,10 @@ export const recommendationAPI = {
   recordView: (productId) => api.post('/recommendations/record-view/', { product_id: productId }),
 };
 
-// AI Services
 export const aiAPI = {
   chatbot: (data) => api.post('/ai/chatbot/', data),
   chatHistory: (sessionId) => api.get(`/ai/chatbot/history/${sessionId}/`),
+  userSession: () => api.get('/ai/chatbot/session/'),
 };
 
 export default api;

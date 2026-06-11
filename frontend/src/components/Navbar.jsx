@@ -22,7 +22,7 @@ export default function Navbar() {
         <Link to="/" className="navbar-brand">🛒 ShopVN</Link>
 
         <ul className="navbar-nav">
-          {role !== 'STAFF' && role !== 'ADMIN' && (
+          {role !== 'STAFF' && role !== 'SENIOR_STAFF' && role !== 'ADMIN' && (
             <>
               <li><Link to="/" className={isActive('/')}><FiHome size={16} /> Trang chủ</Link></li>
               <li><Link to="/products" className={isActive('/products')}><FiGrid size={16} /> Sản phẩm</Link></li>

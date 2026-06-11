@@ -64,11 +64,13 @@ def get_user_from_request(request):
 # RBAC permission constants
 ROLE_ADMIN = 'ADMIN'
 ROLE_STAFF = 'STAFF'
+ROLE_SENIOR_STAFF = 'SENIOR_STAFF'
 ROLE_CUSTOMER = 'CUSTOMER'
 
 # Permission map
 PERMISSIONS = {
     ROLE_ADMIN: ['*'],  # Full access
+    ROLE_SENIOR_STAFF: ['manage_products', 'manage_orders', 'manage_shipping', 'view_customers', 'manage_staff'],
     ROLE_STAFF: ['manage_products', 'manage_orders', 'manage_shipping', 'view_customers'],
     ROLE_CUSTOMER: ['view_products', 'manage_cart', 'create_order', 'view_own_orders', 'write_review'],
 }

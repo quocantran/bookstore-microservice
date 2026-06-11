@@ -367,3 +367,8 @@ class RecommenderService:
     def chat_history(cls, session_id):
         return ServiceClient.get(f"{cls.BASE_URL}/api/ai/chatbot/history/{session_id}/")
 
+    @classmethod
+    def get_user_session(cls, user_id):
+        return ServiceClient.get(f"{cls.BASE_URL}/api/ai/chatbot/session/user/{user_id}/")
+
+

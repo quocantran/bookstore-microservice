@@ -415,9 +415,12 @@ class ChatbotView(APIView):
         user_id = s.validated_data.get('user_id')
 
         # Get or create session
-        session, _ = ChatSession.objects.get_or_create(
+        session, created = ChatSession.objects.get_or_create(
             session_id=session_id, defaults={'user_id': user_id}
         )
+        if not created and user_id and not session.user_id:
+            session.user_id = user_id
+            session.save()
         # Load latest 10 messages then restore chronological order
         # (Django queryset does not support negative indexing like [-10:])
         history_qs = session.messages.order_by('-created_at').values('role', 'content')[:10]
@@ -522,6 +525,16 @@ class ChatHistoryView(APIView):
                 for m in messages
             ],
         })
+
+
+class UserChatSessionView(APIView):
+    """GET /api/ai/chatbot/session/user/<user_id>/ — Get the latest chat session for a user."""
+    def get(self, request, user_id):
+        session = ChatSession.objects.filter(user_id=user_id).order_by('-created_at').first()
+        if session:
+            return Response({'session_id': session.session_id})
+        return Response({'session_id': None})
+
 
 
 class TrainModelView(APIView):

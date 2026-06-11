@@ -45,6 +45,9 @@ urlpatterns = [
 
     # ── Admin ─────────────────────────────────────
     path('api/admin/customers/', views.AdminCustomerListView.as_view(), name='admin-customers'),
+    path('api/admin/customers/<int:customer_id>/', views.AdminCustomerDetailView.as_view(), name='admin-customer-detail'),
+    path('api/admin/staff/', views.AdminStaffListView.as_view(), name='admin-staff-list'),
+    path('api/admin/staff/<int:staff_id>/', views.AdminStaffDetailView.as_view(), name='admin-staff-detail'),
 
     # ── Payments ──────────────────────────────────────
     path('api/payments/', views.PaymentView.as_view(), name='create-payment'),
@@ -54,5 +57,6 @@ urlpatterns = [
 
     # ── AI ────────────────────────────────────────────
     path('api/ai/chatbot/', views.ChatbotView.as_view(), name='chatbot'),
+    path('api/ai/chatbot/session/', views.UserChatSessionView.as_view(), name='chatbot-user-session'),
     path('api/ai/chatbot/history/<str:session_id>/', views.ChatHistoryView.as_view(), name='chat-history'),
 ]

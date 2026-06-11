@@ -26,6 +26,9 @@ import AdminDashboard, {
 import AdminOrderDetail from './pages/admin/AdminOrderDetail';
 import AdminProductDetail from './pages/admin/AdminProductDetail';
 import AdminInvoices from './pages/admin/AdminInvoices';
+import AdminCustomerDetail from './pages/admin/AdminCustomerDetail';
+import AdminStaff from './pages/admin/AdminStaff';
+import AdminStaffDetail from './pages/admin/AdminStaffDetail';
 
 
 /** Wires cart callbacks into AuthContext once both contexts are mounted */
@@ -67,7 +70,7 @@ function StaffRoute({ children }) {
   const { isAuthenticated, role, loading } = useAuth();
   if (loading) return null;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (role !== 'STAFF' && role !== 'ADMIN') return <Navigate to="/" replace />;
+  if (role !== 'STAFF' && role !== 'SENIOR_STAFF' && role !== 'ADMIN') return <Navigate to="/" replace />;
   return children;
 }
 
@@ -83,7 +86,7 @@ function AuthRoute({ children }) {
 function PublicRoute({ children }) {
   const { role, loading } = useAuth();
   if (loading) return null;
-  if (role === 'STAFF' || role === 'ADMIN') return <Navigate to="/admin" replace />;
+  if (role === 'STAFF' || role === 'SENIOR_STAFF' || role === 'ADMIN') return <Navigate to="/admin" replace />;
   return children;
 }
 /** Block route rendering until auth/me resolves */
@@ -132,6 +135,9 @@ function AppRoutes() {
         <Route path="invoices" element={<AdminInvoices />} />
         <Route path="categories" element={<AdminCategories />} />
         <Route path="customers" element={<AdminCustomers />} />
+        <Route path="customers/:id" element={<AdminCustomerDetail />} />
+        <Route path="staff" element={<AdminStaff />} />
+        <Route path="staff/:id" element={<AdminStaffDetail />} />
       </Route>
 
       {/* 404 */}
@@ -146,8 +152,10 @@ function AppRoutes() {
 }
 
 function ChatbotAccess() {
-  const { loading, isAuthenticated } = useAuth();
-  if (loading || !isAuthenticated) return null;
+  const { loading, role } = useAuth();
+  if (loading) return null;
+  // Ẩn chatbot đối với nhân viên & admin, luôn hiển thị cho khách và khách hàng thông thường
+  if (role === 'STAFF' || role === 'SENIOR_STAFF' || role === 'ADMIN') return null;
   return <ChatbotWidget />;
 }
 

@@ -8,7 +8,7 @@ import json
 
 from .jwt_utils import (
     generate_tokens, get_user_from_request, verify_token,
-    ROLE_ADMIN, ROLE_STAFF, ROLE_CUSTOMER
+    ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF, ROLE_CUSTOMER
 )
 from .services import (
     ProductService, CustomerService, CartService, OrderService,
@@ -102,11 +102,13 @@ class StaffLoginView(APIView):
         result = StaffService.login(email, password)
         if result and 'staff' in result:
             staff = result['staff']
-            tokens = generate_tokens(staff, ROLE_STAFF)
+            # Use the staff's actual role from DB (STAFF or SENIOR_STAFF)
+            staff_role = staff.get('role', ROLE_STAFF)
+            tokens = generate_tokens(staff, staff_role)
             return Response({
                 'success': True,
                 'user': staff,
-                'role': ROLE_STAFF,
+                'role': staff_role,
                 **tokens,
             })
         return Response({'error': 'Invalid credentials'}, status=status.HTTP_401_UNAUTHORIZED)
@@ -151,7 +153,7 @@ class MeView(APIView):
             if isinstance(raw, dict):
                 user_detail = raw.get('customer', raw) if 'customer' in raw else raw
 
-        elif role in [ROLE_STAFF, ROLE_ADMIN]:
+        elif role in [ROLE_STAFF, ROLE_SENIOR_STAFF, ROLE_ADMIN]:
             if user['user_id'] != 0:
                 raw = StaffService.get_staff(user['user_id'])
                 if isinstance(raw, dict):
@@ -183,7 +185,7 @@ class ProductListView(APIView):
         products = ProductService.get_products(params)
         return Response({'success': True, 'products': products})
 
-    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
     def post(self, request):
         result = ProductService.create_product(request.data)
         if result and isinstance(result, dict) and 'id' in result:
@@ -203,14 +205,14 @@ class ProductDetailView(APIView):
             return Response({'error': 'Product not found'}, status=status.HTTP_404_NOT_FOUND)
         return Response({'success': True, 'product': product})
 
-    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
     def put(self, request, product_id):
         result = ProductService.update_product(product_id, request.data)
         if result:
             return Response({'success': True, 'product': result})
         return Response({'error': 'Failed to update product'}, status=status.HTTP_400_BAD_REQUEST)
 
-    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
     def delete(self, request, product_id):
         result = ProductService.delete_product(product_id)
         if result:
@@ -308,7 +310,7 @@ class OrderListView(APIView):
     @require_auth
     def get(self, request):
         user = request.user_data
-        if user.get('role') in [ROLE_ADMIN, ROLE_STAFF]:
+        if user.get('role') in [ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF]:
             result = OrderService.get_all_orders()
         else:
             result = OrderService.get_orders(user['user_id'])
@@ -344,7 +346,7 @@ class OrderDetailView(APIView):
             return Response({'success': True, 'order': result.get('order', result)})
         return Response({'error': 'Order not found'}, status=status.HTTP_404_NOT_FOUND)
 
-    @require_role(ROLE_ADMIN, ROLE_STAFF)
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
     def put(self, request, order_id):
         new_status = request.data.get('status')
         result = OrderService.update_order_status(order_id, new_status)
@@ -502,7 +504,7 @@ class ProfileView(APIView):
         role = user.get('role')
         user_id = user['user_id']
 
-        if role in [ROLE_STAFF, ROLE_ADMIN]:
+        if role in [ROLE_STAFF, ROLE_SENIOR_STAFF, ROLE_ADMIN]:
             if user_id != 0:
                 raw = StaffService.get_staff(user_id)
                 profile = raw.get('staff', raw) if isinstance(raw, dict) and 'staff' in raw else raw
@@ -528,7 +530,7 @@ class ProfileView(APIView):
         role = user.get('role')
         user_id = user['user_id']
 
-        if role in [ROLE_STAFF, ROLE_ADMIN] and user_id != 0:
+        if role in [ROLE_STAFF, ROLE_SENIOR_STAFF, ROLE_ADMIN] and user_id != 0:
             result = StaffService.update_staff(user_id, request.data)
             # staff-service returns the staff object directly (not wrapped in {success: True, ...})
             updated = result if isinstance(result, dict) else {}
@@ -603,14 +605,70 @@ class AddressDetailView(APIView):
 # ─── Admin APIs ─────────────────────────────────────────────
 
 class AdminCustomerListView(APIView):
-    """GET: List all customers (admin only)."""
+    """GET: List all customers (admin and staff)."""
 
-    @require_role(ROLE_ADMIN)
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
     def get(self, request):
         from .services import ServiceClient
         result = ServiceClient.get(f"{CustomerService.BASE_URL}/api/customers/")
         customers = result.get('customers', []) if isinstance(result, dict) else result or []
         return Response({'success': True, 'customers': customers})
+
+
+class AdminCustomerDetailView(APIView):
+    """GET: Get customer detail (admin and staff)."""
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
+    def get(self, request, customer_id):
+        result = CustomerService.get_customer(customer_id)
+        if not result:
+            return Response({'error': 'Customer not found'}, status=status.HTTP_404_NOT_FOUND)
+        customer = result.get('customer', result) if isinstance(result, dict) else result
+        # Also fetch addresses
+        addresses = CustomerService.get_addresses(customer_id)
+        return Response({'success': True, 'customer': customer, 'addresses': addresses})
+
+
+class AdminStaffListView(APIView):
+    """GET: List all staff. POST: Create staff (admin only)."""
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
+    def get(self, request):
+        from .services import ServiceClient
+        result = ServiceClient.get(f"{StaffService.BASE_URL}/api/staff/")
+        staff_list = result if isinstance(result, list) else (result.get('staff', []) if isinstance(result, dict) else [])
+        return Response({'success': True, 'staff': staff_list})
+
+    @require_role(ROLE_ADMIN, ROLE_SENIOR_STAFF)
+    def post(self, request):
+        from .services import ServiceClient
+        result = ServiceClient.post(f"{StaffService.BASE_URL}/api/staff/", request.data)
+        if result and isinstance(result, dict) and 'id' in result:
+            return Response({'success': True, 'staff': result}, status=status.HTTP_201_CREATED)
+        return Response(
+            {'error': 'Failed to create staff', 'details': result},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+
+class AdminStaffDetailView(APIView):
+    """GET: Get staff detail. DELETE: Delete staff (admin only)."""
+
+    @require_role(ROLE_ADMIN, ROLE_STAFF, ROLE_SENIOR_STAFF)
+    def get(self, request, staff_id):
+        result = StaffService.get_staff(staff_id)
+        if not result:
+            return Response({'error': 'Staff not found'}, status=status.HTTP_404_NOT_FOUND)
+        staff = result.get('staff', result) if isinstance(result, dict) and 'staff' in result else result
+        return Response({'success': True, 'staff': staff})
+
+    @require_role(ROLE_ADMIN, ROLE_SENIOR_STAFF)
+    def delete(self, request, staff_id):
+        from .services import ServiceClient
+        success = ServiceClient.delete(f"{StaffService.BASE_URL}/api/staff/{staff_id}/")
+        if success:
+            return Response({'success': True, 'message': 'Staff deleted'})
+        return Response({'error': 'Failed to delete staff'}, status=status.HTTP_400_BAD_REQUEST)
 
 
 # ─── Payment APIs ────────────────────────────────────────────
@@ -680,7 +738,6 @@ class FailPaymentView(APIView):
 class ChatbotView(APIView):
     """POST: Proxy chatbot requests to RecommenderService."""
 
-    @require_auth
     def post(self, request):
         user = getattr(request, 'user_data', None) or get_user_from_request(request)
         data = request.data.copy()
@@ -703,7 +760,19 @@ class ChatbotView(APIView):
 class ChatHistoryView(APIView):
     """GET: Load chat history for a session."""
 
-    @require_auth
     def get(self, request, session_id):
         result = RecommenderService.chat_history(session_id)
         return Response(result or {'messages': []})
+
+
+class UserChatSessionView(APIView):
+    """GET: Get the latest chat session for the authenticated user."""
+
+    def get(self, request):
+        user = get_user_from_request(request)
+        if not user or not user.get('user_id'):
+            return Response({'session_id': None})
+        
+        result = RecommenderService.get_user_session(user['user_id'])
+        return Response(result or {'session_id': None})
+

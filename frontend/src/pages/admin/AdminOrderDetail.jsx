@@ -361,7 +361,7 @@ export default function AdminOrderDetail() {
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
             <InfoRow label="Tổng tiền" value={`${Number(order.total_amount).toLocaleString('vi-VN')}₫`} highlight />
-            <InfoRow label="Phí ship" value={order.shipping_fee ? `${Number(order.shipping_fee).toLocaleString('vi-VN')}₫` : 'Miễn phí'} />
+            <InfoRow label="Phí ship" value={order.shipping_cost ? `${Number(order.shipping_cost).toLocaleString('vi-VN')}₫` : 'Miễn phí'} />
             {payment && (
               <InfoRow label="Thanh toán"
                 value={payment.status === 'SUCCESS' ? 'Đã thanh toán' : payment.status === 'FAILED' ? 'Đã hủy' : 'Chờ thanh toán'}

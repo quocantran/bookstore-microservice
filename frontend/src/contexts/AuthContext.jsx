@@ -59,7 +59,9 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    localStorage.clear();
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('refresh_token');
+    localStorage.removeItem('chatbot_session_id');
     setUser(null);
     setRole(null);
     _onLogout?.();
@@ -76,16 +78,17 @@ export function AuthProvider({ children }) {
     if (access_token) localStorage.setItem('access_token', access_token);
   };
 
-  const isAdmin     = role === 'ADMIN';
-  const isStaff     = role === 'STAFF' || role === 'ADMIN';
-  const isCustomer  = role === 'CUSTOMER';
+  const isAdmin        = role === 'ADMIN';
+  const isSeniorStaff  = role === 'SENIOR_STAFF';
+  const isStaff        = role === 'STAFF' || role === 'SENIOR_STAFF' || role === 'ADMIN';
+  const isCustomer     = role === 'CUSTOMER';
   const isAuthenticated = !!user;
 
   return (
     <AuthContext.Provider value={{
       user, role, loading,
       login, staffLogin, logout, updateUser,
-      isAdmin, isStaff, isCustomer, isAuthenticated,
+      isAdmin, isSeniorStaff, isStaff, isCustomer, isAuthenticated,
       registerCartCallbacks,
     }}>
       {children}

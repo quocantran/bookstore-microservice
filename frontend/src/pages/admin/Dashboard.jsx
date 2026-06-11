@@ -3,11 +3,35 @@ import { Link, useNavigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { productAPI, orderAPI, categoryAPI, adminAPI } from '../../api';
 import toast from 'react-hot-toast';
-import { FiPackage, FiShoppingBag, FiGrid, FiUsers, FiPlus, FiEdit, FiTrash2, FiEye, FiTag, FiBarChart2, FiSettings, FiDollarSign, FiTrendingUp, FiCalendar, FiFileText } from 'react-icons/fi';
+import { FiPackage, FiShoppingBag, FiGrid, FiUsers, FiPlus, FiEdit, FiTrash2, FiEye, FiTag, FiBarChart2, FiSettings, FiDollarSign, FiTrendingUp, FiCalendar, FiFileText, FiBriefcase } from 'react-icons/fi';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, Cell,
 } from 'recharts';
+
+/* ── Shared Empty State ──────────────────────────── */
+function EmptyState({ icon, title, subtitle }) {
+  return (
+    <div style={{
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+      padding: '48px 24px', textAlign: 'center', minHeight: '200px',
+    }}>
+      <div style={{
+        width: '64px', height: '64px', borderRadius: '50%',
+        background: 'rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        marginBottom: '16px', border: '1px solid rgba(255,255,255,0.06)',
+      }}>
+        <span style={{ fontSize: '1.6rem', opacity: 0.5 }}>{icon || '📊'}</span>
+      </div>
+      <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-primary)', marginBottom: '6px' }}>
+        {title || 'Không có dữ liệu'}
+      </div>
+      <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', maxWidth: '300px', lineHeight: 1.5 }}>
+        {subtitle || 'Chưa có dữ liệu trong khoảng thời gian này'}
+      </div>
+    </div>
+  );
+}
 
 export default function AdminDashboard() {
   const { isStaff, isAdmin, role } = useAuth();
@@ -27,9 +51,10 @@ export default function AdminDashboard() {
     { path: '/admin/products', label: 'Sản phẩm', icon: <FiShoppingBag size={18} /> },
     { path: '/admin/orders', label: 'Đơn hàng', icon: <FiPackage size={18} /> },
     { path: '/admin/invoices', label: 'Hóa đơn', icon: <FiFileText size={18} /> },
+    { path: '/admin/customers', label: 'Khách hàng', icon: <FiUsers size={18} /> },
+    { path: '/admin/staff', label: 'Nhân viên', icon: <FiBriefcase size={18} /> },
     ...(isAdmin ? [
       { path: '/admin/categories', label: 'Danh mục', icon: <FiTag size={18} /> },
-      { path: '/admin/customers', label: 'Khách hàng', icon: <FiUsers size={18} /> },
     ] : []),
   ];
 
@@ -39,7 +64,7 @@ export default function AdminDashboard() {
       <aside className="admin-sidebar">
         <div className="admin-sidebar-brand">
           <h2>Admin Panel</h2>
-          <span>{role === 'ADMIN' ? 'Quản trị viên' : 'Nhân viên'}</span>
+          <span>{role === 'ADMIN' ? 'Quản trị viên' : role === 'SENIOR_STAFF' ? 'NV Cấp cao' : 'Nhân viên'}</span>
         </div>
         <nav>
           {navItems.map((item, i) =>
@@ -91,29 +116,54 @@ export function AdminOverview() {
     }).finally(() => setLoading(false));
   }, []);
 
+  /* ── date range helper ─────────────── */
+  const getDateRange = (f) => {
+    const now = new Date();
+    const start = new Date(now);
+    if (f === 'day') {
+      start.setHours(0, 0, 0, 0);
+    } else if (f === 'week') {
+      start.setDate(now.getDate() - 6);
+      start.setHours(0, 0, 0, 0);
+    } else {
+      start.setDate(now.getDate() - 29);
+      start.setHours(0, 0, 0, 0);
+    }
+    return start;
+  };
+
+  const rangeStart = getDateRange(filter);
+  const filteredOrders = orders.filter(o => {
+    const d = new Date(o.created_at || o.updated_at);
+    return d >= rangeStart;
+  });
+
   /* ── derived data ──────────────────── */
-  const paidOrders = orders.filter(o => o.status === 'PAID');
+  const paidOrders = filteredOrders.filter(o => o.status === 'PAID');
   const totalRevenue = paidOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
-  const pendingOrders = orders.filter(o => !['PAID','CANCELLED'].includes(o.status));
+  const pendingOrders = filteredOrders.filter(o => !['PAID','CANCELLED'].includes(o.status));
   const pendingRevenue = pendingOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
 
   /* ── chart data ────────────────────── */
   const chartData = (() => {
     const map = {};
-    const paid = orders.filter(o => o.status === 'PAID');
+    const paid = filteredOrders.filter(o => o.status === 'PAID');
     paid.forEach(o => {
       const d = new Date(o.created_at || o.updated_at);
       let key;
-      if (filter === 'day') key = d.toLocaleDateString('vi-VN');
-      else if (filter === 'week') {
-        const start = new Date(d); start.setDate(d.getDate() - d.getDay() + 1);
-        key = `${start.getDate()}/${start.getMonth() + 1}`;
-      } else key = `T${d.getMonth() + 1}/${d.getFullYear()}`;
+      if (filter === 'day') key = `${d.getHours()}:00`;
+      else if (filter === 'week') key = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+      else key = d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
       if (!map[key]) map[key] = { period: key, revenue: 0, orders: 0 };
       map[key].revenue += Number(o.total_amount || 0);
       map[key].orders++;
     });
-    return Object.values(map);
+    // Sort chronologically
+    const entries = Object.values(map);
+    if (filter === 'day') {
+      entries.sort((a, b) => parseInt(a.period) - parseInt(b.period));
+    }
+    return entries;
   })();
 
   /* ── status distribution ───────────── */
@@ -121,7 +171,7 @@ export function AdminOverview() {
     const labels = { PENDING: 'Chờ xử lý', APPROVED: 'Đã duyệt', SHIPPING: 'Đang giao', DELIVERED: 'Đã giao', PAID: 'Đã TT', CANCELLED: 'Đã hủy' };
     const colors = { PENDING: '#f59e0b', APPROVED: '#3b82f6', SHIPPING: '#8b5cf6', DELIVERED: '#06b6d4', PAID: '#00e58f', CANCELLED: '#ff5252' };
     const map = {};
-    orders.forEach(o => { map[o.status] = (map[o.status] || 0) + 1; });
+    filteredOrders.forEach(o => { map[o.status] = (map[o.status] || 0) + 1; });
     return Object.entries(map).map(([k, v]) => ({ name: labels[k] || k, value: v, color: colors[k] || '#888' }));
   })();
 
@@ -137,7 +187,7 @@ export function AdminOverview() {
     );
   };
 
-  const FILTER_OPTIONS = [{ value: 'day', label: 'Ngày' }, { value: 'week', label: 'Tuần' }, { value: 'month', label: 'Tháng' }];
+  const FILTER_OPTIONS = [{ value: 'day', label: 'Hôm nay' }, { value: 'week', label: '7 ngày' }, { value: 'month', label: '30 ngày' }];
 
   if (loading) return <div className="loading-spinner"><div className="spinner"></div></div>;
 
@@ -196,41 +246,49 @@ export function AdminOverview() {
           <h3 style={{ marginBottom: '16px', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
             <FiTrendingUp size={18} color="#00e58f" /> Doanh thu ({FILTER_OPTIONS.find(f => f.value === filter)?.label})
           </h3>
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer>
-              <AreaChart data={chartData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                <defs>
-                  <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00e58f" stopOpacity={0.3} />
-                    <stop offset="95%" stopColor="#00e58f" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="period" tick={{ fill: '#888', fontSize: 12 }} />
-                <YAxis tick={{ fill: '#888', fontSize: 12 }} tickFormatter={v => v >= 1e6 ? `${(v/1e6).toFixed(1)}M` : v >= 1e3 ? `${(v/1e3).toFixed(0)}K` : v} />
-                <Tooltip content={<ChartTooltip />} />
-                <Area type="monotone" dataKey="revenue" name="Doanh thu" stroke="#00e58f" strokeWidth={2.5} fill="url(#revGrad)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          {chartData.length > 0 ? (
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer>
+                <AreaChart data={chartData} margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                  <defs>
+                    <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00e58f" stopOpacity={0.3} />
+                      <stop offset="95%" stopColor="#00e58f" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <XAxis dataKey="period" tick={{ fill: '#888', fontSize: 12 }} />
+                  <YAxis tick={{ fill: '#888', fontSize: 12 }} tickFormatter={v => v >= 1e6 ? `${(v/1e6).toFixed(1)}M` : v >= 1e3 ? `${(v/1e3).toFixed(0)}K` : v} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Area type="monotone" dataKey="revenue" name="Doanh thu" stroke="#00e58f" strokeWidth={2.5} fill="url(#revGrad)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState icon="💰" title="Chưa có doanh thu" subtitle={`Không có đơn thanh toán trong ${FILTER_OPTIONS.find(f => f.value === filter)?.label.toLowerCase()}`} />
+          )}
         </div>
 
         {/* Status Distribution */}
         <div className="card card-body" style={{ padding: '24px' }}>
           <h3 style={{ marginBottom: '16px', fontSize: '1rem' }}>Phân bố đơn hàng</h3>
-          <div style={{ width: '100%', height: 260 }}>
-            <ResponsiveContainer>
-              <BarChart data={statusDist} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis type="number" tick={{ fill: '#888', fontSize: 12 }} />
-                <YAxis type="category" dataKey="name" tick={{ fill: '#aaa', fontSize: 12 }} width={70} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="value" name="Số đơn" radius={[0,6,6,0]}>
-                  {statusDist.map((entry, idx) => <Cell key={idx} fill={entry.color} />)}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {statusDist.length > 0 ? (
+            <div style={{ width: '100%', height: 260 }}>
+              <ResponsiveContainer>
+                <BarChart data={statusDist} layout="vertical" margin={{ top: 5, right: 20, left: 10, bottom: 5 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                  <XAxis type="number" tick={{ fill: '#888', fontSize: 12 }} />
+                  <YAxis type="category" dataKey="name" tick={{ fill: '#aaa', fontSize: 12 }} width={70} />
+                  <Tooltip content={<ChartTooltip />} />
+                  <Bar dataKey="value" name="Số đơn" radius={[0,6,6,0]}>
+                    {statusDist.map((entry, idx) => <Cell key={idx} fill={entry.color} />)}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <EmptyState icon="📦" title="Chưa có đơn hàng" subtitle={`Không có đơn hàng nào trong ${FILTER_OPTIONS.find(f => f.value === filter)?.label.toLowerCase()}`} />
+          )}
         </div>
       </div>
 
@@ -581,53 +639,61 @@ export function AdminOrders() {
           <p>{orders.length} đơn hàng</p>
         </div>
       </div>
-      <div className="card" style={{ overflow: 'auto' }}>
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Mã đơn</th>
-              <th>Khách hàng</th>
-              <th>Trạng thái</th>
-              <th>Tổng tiền</th>
-              <th>Ngày tạo</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {orders.map(o => (
-              <tr key={o.id}>
-                <td style={{ fontWeight: '600' }}>{o.order_number}</td>
-                <td>#{o.customer_id}</td>
-                <td><span className={`badge ${STATUS_BADGES[o.status] || 'badge-info'}`}>{STATUS_LABEL_TEXT[o.status] || o.status}</span></td>
-                <td style={{ fontWeight: '600' }}>{Number(o.total_amount).toLocaleString('vi-VN')}₫</td>
-                <td>{new Date(o.created_at).toLocaleDateString('vi-VN')}</td>
-                <td>
-                  <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/orders/${o.id}`)} title="Xem chi tiết">
-                      <FiEye size={14} />
-                    </button>
-                    {(TRANSITIONS[o.status] || []).map(s => (
-                      <button key={s} className={`btn btn-sm ${s === 'CANCELLED' ? 'btn-danger' : 'btn-primary'}`}
-                        onClick={() => handleStatus(o.id, s)}>
-                        {TRANSITION_LABELS[s] || s}
-                      </button>
-                    ))}
-                    {!TRANSITIONS[o.status]?.length && <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>—</span>}
-                  </div>
-                </td>
+      {orders.length > 0 ? (
+        <div className="card" style={{ overflow: 'auto' }}>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Mã đơn</th>
+                <th>Khách hàng</th>
+                <th>Trạng thái</th>
+                <th>Tổng tiền</th>
+                <th>Ngày tạo</th>
+                <th>Thao tác</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {orders.map(o => (
+                <tr key={o.id}>
+                  <td style={{ fontWeight: '600' }}>{o.order_number}</td>
+                  <td>#{o.customer_id}</td>
+                  <td><span className={`badge ${STATUS_BADGES[o.status] || 'badge-info'}`}>{STATUS_LABEL_TEXT[o.status] || o.status}</span></td>
+                  <td style={{ fontWeight: '600' }}>{Number(o.total_amount).toLocaleString('vi-VN')}₫</td>
+                  <td>{new Date(o.created_at).toLocaleDateString('vi-VN')}</td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button className="btn btn-secondary btn-sm" onClick={() => navigate(`/admin/orders/${o.id}`)} title="Xem chi tiết">
+                        <FiEye size={14} />
+                      </button>
+                      {(TRANSITIONS[o.status] || []).map(s => (
+                        <button key={s} className={`btn btn-sm ${s === 'CANCELLED' ? 'btn-danger' : 'btn-primary'}`}
+                          onClick={() => handleStatus(o.id, s)}>
+                          {TRANSITION_LABELS[s] || s}
+                        </button>
+                      ))}
+                      {!TRANSITIONS[o.status]?.length && <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>—</span>}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="card card-body">
+          <EmptyState icon="📋" title="Chưa có đơn hàng đang xử lý" subtitle="Tất cả đơn hàng đã được xử lý hoặc chưa có đơn hàng mới" />
+        </div>
+      )}
     </div>
   );
 }
 
 
 export function AdminCustomers() {
+  const navigate = useNavigate();
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
   useEffect(() => {
     adminAPI.customers()
@@ -636,28 +702,43 @@ export function AdminCustomers() {
       .finally(() => setLoading(false));
   }, []);
 
+  const filtered = customers.filter(c =>
+    !search || c.name?.toLowerCase().includes(search.toLowerCase()) || c.email?.toLowerCase().includes(search.toLowerCase())
+  );
+
   if (loading) return <div className="loading-spinner"><div className="spinner"></div></div>;
 
   return (
     <div>
-      <h2 style={{ marginBottom: '20px' }}>Khách hàng ({customers.length})</h2>
+      <div className="admin-content-header">
+        <div>
+          <h1>Khách hàng</h1>
+          <p>{customers.length} khách hàng trên hệ thống</p>
+        </div>
+        <div>
+          <input type="text" className="form-input" placeholder="Tìm theo tên hoặc email..." value={search} onChange={e => setSearch(e.target.value)}
+            style={{ width: '260px', fontSize: '0.85rem' }} />
+        </div>
+      </div>
       <div className="card" style={{ overflow: 'auto' }}>
         <table className="table">
           <thead>
-            <tr><th>ID</th><th>Tên</th><th>Email</th><th>SĐT</th><th>Ngày tạo</th></tr>
+            <tr><th>ID</th><th>Tên</th><th>Email</th><th>SĐT</th><th>Ngày tạo</th><th>Thao tác</th></tr>
           </thead>
           <tbody>
-            {customers.map(c => (
-              <tr key={c.id}>
+            {filtered.map(c => (
+              <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/admin/customers/${c.id}`)}>
                 <td>{c.id}</td>
                 <td style={{ fontWeight: '600' }}>{c.name}</td>
                 <td>{c.email}</td>
                 <td>{c.phone || '-'}</td>
                 <td>{new Date(c.created_at).toLocaleDateString('vi-VN')}</td>
+                <td><button className="btn btn-secondary btn-sm" onClick={e => { e.stopPropagation(); navigate(`/admin/customers/${c.id}`); }}><FiEye size={14} /></button></td>
               </tr>
             ))}
           </tbody>
         </table>
+        {filtered.length === 0 && <div className="empty-state"><p>Không tìm thấy khách hàng</p></div>}
       </div>
     </div>
   );

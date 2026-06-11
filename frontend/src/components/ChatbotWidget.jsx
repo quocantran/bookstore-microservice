@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { aiAPI } from '../api';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 
 const ChatbotWidget = () => {
+  const { isAuthenticated } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
     { text: "Xin chào! Tôi là trợ lý AI. Tôi có thể giúp gì cho bạn hôm nay?", sender: 'bot' }
@@ -22,9 +24,41 @@ const ChatbotWidget = () => {
     scrollToBottom();
   }, [messages, isOpen]);
 
-  // Load chat history from backend when opening chatbot for first time
+  // Sync user session on login status change
   useEffect(() => {
-    if (!isOpen || historyLoaded.current || !sessionId) return;
+    if (isAuthenticated) {
+      aiAPI.userSession()
+        .then(res => {
+          const sid = res.data.session_id;
+          if (sid) {
+            setSessionId(sid);
+            localStorage.setItem('chatbot_session_id', sid);
+            historyLoaded.current = false;
+          }
+        })
+        .catch(() => {});
+    } else {
+      // Sync local state if logged out
+      const currentLocalId = localStorage.getItem('chatbot_session_id');
+      if (!currentLocalId) {
+        setSessionId(null);
+        setMessages([
+          { text: "Xin chào! Tôi là trợ lý AI. Tôi có thể giúp gì cho bạn hôm nay?", sender: 'bot' }
+        ]);
+        historyLoaded.current = false;
+      }
+    }
+  }, [isAuthenticated]);
+
+  // Load chat history from backend
+  useEffect(() => {
+    if (!isOpen) return;
+    if (!sessionId) {
+      setMessages([
+        { text: "Xin chào! Tôi là trợ lý AI. Tôi có thể giúp gì cho bạn hôm nay?", sender: 'bot' }
+      ]);
+      return;
+    }
     historyLoaded.current = true;
 
     aiAPI.chatHistory(sessionId).then(res => {
@@ -35,6 +69,10 @@ const ChatbotWidget = () => {
           sender: m.role === 'user' ? 'user' : 'bot'
         }));
         setMessages(restored);
+      } else {
+        setMessages([
+          { text: "Xin chào! Tôi là trợ lý AI. Tôi có thể giúp gì cho bạn hôm nay?", sender: 'bot' }
+        ]);
       }
     }).catch(() => {});
   }, [isOpen, sessionId]);
