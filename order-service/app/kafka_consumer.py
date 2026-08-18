@@ -1,24 +1,15 @@
-"""
-Kafka consumer cho order-service.
-Lắng nghe events từ payment và shipping services để cập nhật order status.
-
-Saga Choreography:
-  - PAYMENT_PROCESSED → cập nhật order status PAID
-  - PAYMENT_FAILED → cập nhật order status CANCELLED
-  - SHIPMENT_CREATED → cập nhật tracking_number
-  - STOCK_DECREASE_FAILED → cập nhật order status CANCELLED (compensate)
-"""
+"""Kafka consumer for order-service handling Saga events to update order status."""
 import sys
 import os
 import logging
 import django
 
-# Setup Django trước khi import models
+# Setup Django environment before importing models
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..'))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'order_service.settings')
 django.setup()
 
-# Thêm shared_kafka vào path
+# Add shared_kafka to sys.path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 
 from shared_kafka.kafka_consumer import BaseKafkaConsumer
@@ -31,10 +22,7 @@ logger = logging.getLogger('order_consumer')
 
 
 class OrderKafkaConsumer(BaseKafkaConsumer):
-    """
-    Consumer cho order-service.
-    Subscribe vào payment.events và shipping.events.
-    """
+    """Consumer for order-service subscribing to payment and shipping events."""
 
     RELEVANT_EVENTS = [
         EventTypes.PAYMENT_PROCESSED,

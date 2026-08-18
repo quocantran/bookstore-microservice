@@ -25,7 +25,7 @@ export default function ProductCard({ product }) {
     }
     try {
       await cartAPI.addItem(product.id);
-      setCartCount(cartCount + 1);   // cập nhật badge ngay lập tức
+      setCartCount(cartCount + 1);   // Update badge count immediately
       toast.success('Đã thêm vào giỏ hàng!');
     } catch {
       toast.error('Thêm vào giỏ hàng thất bại');

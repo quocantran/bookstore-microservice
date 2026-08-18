@@ -1,7 +1,4 @@
-"""
-Kafka consumer cho cart-service.
-Lắng nghe ORDER_CREATED → clear cart cho customer.
-"""
+"""Kafka consumer for cart-service to clear cart on order creation."""
 import sys
 import os
 import logging
@@ -23,10 +20,7 @@ logger = logging.getLogger('cart_consumer')
 
 
 class CartKafkaConsumer(BaseKafkaConsumer):
-    """
-    Consumer cho cart-service.
-    Subscribe vào order.events.
-    """
+    """Consumer for cart-service subscribing to order events."""
 
     RELEVANT_EVENTS = [
         EventTypes.ORDER_CREATED,
@@ -50,7 +44,7 @@ class CartKafkaConsumer(BaseKafkaConsumer):
             logger.error(f"Error handling {event_type}: {e}", exc_info=True)
 
     def _handle_order_created(self, payload):
-        """ORDER_CREATED → clear cart cho customer."""
+        """ORDER_CREATED -> clear cart for customer."""
         customer_id = payload.get('customer_id')
         if not customer_id:
             return

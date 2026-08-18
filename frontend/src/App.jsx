@@ -154,7 +154,7 @@ function AppRoutes() {
 function ChatbotAccess() {
   const { loading, role } = useAuth();
   if (loading) return null;
-  // Ẩn chatbot đối với nhân viên & admin, luôn hiển thị cho khách và khách hàng thông thường
+  // Hide chatbot for staff & admin users, show for guests and customers
   if (role === 'STAFF' || role === 'SENIOR_STAFF' || role === 'ADMIN') return null;
   return <ChatbotWidget />;
 }

@@ -1,11 +1,4 @@
-"""
-Kafka consumer cho pay-service.
-Lắng nghe ORDER_CREATED event → tạo payment PENDING.
-
-Saga Choreography:
-  ORDER_CREATED → tạo Payment PENDING + ghi outbox PAYMENT_CREATED
-  Khi confirm/fail payment (qua REST API) → ghi outbox PAYMENT_PROCESSED / PAYMENT_FAILED
-"""
+"""Kafka consumer for pay-service handling payment initialization on order creation."""
 import sys
 import os
 import logging
@@ -29,10 +22,7 @@ logger = logging.getLogger('pay_consumer')
 
 
 class PayKafkaConsumer(BaseKafkaConsumer):
-    """
-    Consumer cho pay-service.
-    Subscribe vào order.events.
-    """
+    """Consumer for pay-service subscribing to order events."""
 
     RELEVANT_EVENTS = [
         EventTypes.ORDER_CREATED,
@@ -71,7 +61,7 @@ class PayKafkaConsumer(BaseKafkaConsumer):
             logger.warning(f"Missing order_id or customer_id in ORDER_CREATED payload")
             return
 
-        # Kiểm tra đã có payment cho order này chưa
+        # Check if payment already exists for this order
         if Payment.objects.filter(order_id=order_id).exists():
             logger.info(f"Payment already exists for order {order_id}, skipping")
             return

@@ -1,10 +1,4 @@
-"""
-Kafka consumer cho ship-service.
-Lắng nghe ORDER_CREATED → tạo shipment tự động.
-
-Saga Choreography:
-  ORDER_CREATED → tạo Shipment PENDING + ghi outbox SHIPMENT_CREATED
-"""
+"""Kafka consumer for ship-service creating shipments on order creation."""
 import sys
 import os
 import logging
@@ -30,10 +24,7 @@ logger = logging.getLogger('ship_consumer')
 
 
 class ShipKafkaConsumer(BaseKafkaConsumer):
-    """
-    Consumer cho ship-service.
-    Subscribe vào order.events.
-    """
+    """Consumer for ship-service subscribing to order events."""
 
     RELEVANT_EVENTS = [
         EventTypes.ORDER_CREATED,
@@ -70,12 +61,12 @@ class ShipKafkaConsumer(BaseKafkaConsumer):
         if not order_id:
             return
 
-        # Kiểm tra đã có shipment cho order này chưa
+        # Check if shipment already exists for this order
         if Shipment.objects.filter(order_id=order_id).exists():
             logger.info(f"Shipment already exists for order {order_id}, skipping")
             return
 
-        # Tìm shipping method
+        # Find shipping method
         shipping_method = None
         try:
             shipping_method = ShippingMethod.objects.filter(

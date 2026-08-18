@@ -29,9 +29,9 @@ export default function Cart() {
   };
 
   useEffect(() => {
-    if (authLoading) return;               // chờ auth resolve xong
+    if (authLoading) return;               // Wait for auth resolution
     if (!isAuthenticated) { navigate('/login'); return; }
-    if (!fetchedRef.current) fetchCart();  // chỉ fetch 1 lần
+    if (!fetchedRef.current) fetchCart();  // Fetch only once
   }, [authLoading, isAuthenticated]);
 
   const handleUpdateQty = async (itemId, qty) => {

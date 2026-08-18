@@ -1,598 +1,443 @@
-# Recommendation Pipeline — Mô tả chi tiết luồng xử lý
-
-## Tổng quan
+# 🚀 Recommendation Pipeline — Mô tả chi tiết luồng xử lý
 
 Hệ thống Recommendation sử dụng **Hybrid AI Engine** kết hợp 3 nguồn tín hiệu:
+*   **Sequence Models (LSTM/GRU/Transformer):** Dự đoán hành vi ngắn hạn (Session-based).
+*   **Knowledge Graph (Neo4j):** Khai thác mối quan hệ mạng lưới sâu và hành vi cộng đồng.
+*   **RAG & Vector Search (FAISS):** Khai thác độ tương đồng về mặt ngữ nghĩa và nội dung sản phẩm.
 
 ```
-UserBehavior DB → Train 3 Models (LSTM + GRU + Transformer) → Chọn best
-                → Build Neo4j Knowledge Graph
-                → Build FAISS Semantic Index
-                            ↓
-User truy cập Dashboard → Hybrid Engine (0.4×LSTM + 0.35×Graph + 0.25×RAG)
-                        → Personalization Boost → Top-K Recommendations
+Dữ liệu Hành vi (DB) ───► Huấn luyện & Đánh giá 3 Mô hình (LSTM + GRU + Transformer) ───► Chọn Mô hình Tốt Nhất (.pth)
+                    ├───► Xây dựng Đồ thị Tri thức Neo4j (Knowledge Graph)
+                    └───► Đánh chỉ mục FAISS Semantic Vector (.index)
+                                         │
+                                         ▼
+User truy cập Dashboard ──► Hybrid Recommendation Engine (0.40×LSTM + 0.35×Graph + 0.25×RAG)
+                         └──► Personalization Boost ──► Top-K Recommendations
 ```
 
-**Files liên quan:**
-- `app/ai/train_ai.py` (581 dòng) — LSTMService: train, predict, benchmark 3 models
-- `app/ai/model_lstm.py` (119 dòng) — LSTMRecommender class + training loop
-- `app/ai/model_gru.py` (115 dòng) — GRURecommender class + training loop
-- `app/ai/model_transformer.py` (128 dòng) — TransformerRecommender class + training loop
-- `app/ai/graph_service.py` (290 dòng) — Neo4jService: build graph, traversal queries
-- `app/ai/hybrid.py` (165 dòng) — hybrid_recommend(), hybrid_similar()
-- `app/views.py` (649 dòng) — API endpoints: train, recommend, record behavior
-- `app/models.py` (88 dòng) — ViewEvent, PurchaseEvent, UserBehavior, ChatSession
+### 📂 Bản đồ mã nguồn liên quan
+*   `recommender-service/app/ai/train_ai.py` — `LSTMService`: Quy trình huấn luyện, đánh giá và so sánh 3 mô hình.
+*   `recommender-service/app/ai/model_lstm.py` / `model_gru.py` / `model_transformer.py` — Định nghĩa kiến trúc các mô hình sequence.
+*   `recommender-service/app/ai/graph_service.py` — `Neo4jService`: Xây dựng đồ thị tri thức và truy vấn Cypher traversal.
+*   `recommender-service/app/ai/hybrid.py` — Chứa hàm phối hợp điểm số `hybrid_recommend()` và `hybrid_similar()`.
+*   `recommender-service/app/views.py` — API Endpoints nhận ghi nhận hành vi, huấn luyện, và trả về gợi ý sản phẩm.
+*   `recommender-service/app/models.py` — Lược đồ DB lưu trữ (`UserBehavior`, `ViewEvent`, `PurchaseEvent`, `ChatSession`).
 
 ---
 
-## 1. Data Models — 3 bảng hành vi
+## 1. Data Models — 3 Bảng Ghi Nhận Hành Vi
 
-### 1.1 UserBehavior (bảng chính cho AI)
+### 1.1 `UserBehavior` (Bảng chính phục vụ huấn luyện AI)
 ```python
-class UserBehavior(Model):
-    user_id = IntegerField()          # ID khách hàng (bắt buộc)
-    product_id = IntegerField()       # ID sản phẩm
-    action = CharField(max_length=20) # view | click | search | add_to_cart | purchase
-    timestamp = DateTimeField(auto_now_add=True)
-    # Index: (user_id, timestamp) — tối ưu query sequence theo thời gian
-```
-**Vai trò:** Nguồn dữ liệu chính cho LSTM training (sequence) và Neo4j graph (weighted edges).
+class UserBehavior(models.Model):
+    user_id = models.IntegerField()
+    product_id = models.IntegerField()
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES) # view | click | search | add_to_cart | purchase
+    timestamp = models.DateTimeField(auto_now_add=True)
 
-### 1.2 ViewEvent (bảng legacy)
+    class Meta:
+        db_table = 'user_behaviors'
+        ordering = ['timestamp']
+        indexes = [
+            models.Index(fields=['user_id', 'timestamp']), # Tối ưu hóa truy vấn chuỗi hành vi theo thời gian
+        ]
+```
+> [!NOTE]
+> Bảng này lưu trữ toàn bộ lịch sử tương tác một cách đồng nhất, là nguồn cấp dữ liệu trực tiếp cho huấn luyện Sequence Models và làm trọng số liên kết trong đồ thị Neo4j.
+
+### 1.2 `ViewEvent` (Bảng phụ - Legacy)
 ```python
-class ViewEvent(Model):
-    customer_id = IntegerField(null=True)  # Nullable → track anonymous users
-    product_id = IntegerField()
-    created_at = DateTimeField(auto_now_add=True)
+class ViewEvent(models.Model):
+    customer_id = models.IntegerField(null=True, blank=True) # Cho phép Null để theo dõi user ẩn danh
+    product_id = models.IntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
 ```
-**Vai trò:** Tính trending (SP xem nhiều trong N ngày), chatbot personalization.
+*   **Vai trò:** Tính toán các sản phẩm thịnh hành (Trending) trong khoảng thời gian nhất định, bổ trợ thông tin ngữ cảnh thời gian thực cho chatbot.
 
-### 1.3 PurchaseEvent (bảng legacy)
+### 1.3 `PurchaseEvent` (Bảng phụ - Legacy)
 ```python
-class PurchaseEvent(Model):
-    customer_id = IntegerField()
-    product_id = IntegerField()
-    order_id = IntegerField()          # ← UserBehavior KHÔNG có field này
-    created_at = DateTimeField(auto_now_add=True)
+class PurchaseEvent(models.Model):
+    customer_id = models.IntegerField()
+    product_id = models.IntegerField()
+    order_id = models.IntegerField() # Dùng để gom nhóm các sản phẩm mua cùng một đơn hàng
+    created_at = models.DateTimeField(auto_now_add=True)
 ```
-**Vai trò:** Co-purchase detection (SP mua cùng đơn qua `order_id`), exclude SP đã mua khỏi gợi ý.
+*   **Vai trò:** Phát hiện các mẫu sản phẩm thường mua kèm nhau (Co-purchase pattern) phục vụ gợi ý Neo4j và dùng để loại trừ (exclude) các sản phẩm đã mua khỏi danh sách gợi ý.
 
-### 1.4 Ghi dữ liệu đồng bộ
-Khi frontend gọi API, hệ thống ghi **cả 2 bảng** đồng thời:
-```python
-# POST /api/recommendations/record-purchase/
-PurchaseEvent.objects.create(customer_id=uid, product_id=pid, order_id=oid)
-UserBehavior.objects.create(user_id=uid, product_id=pid, action='purchase')
+### 1.4 Cơ chế ghi dữ liệu đồng bộ
+Khi người dùng thực hiện một hành động trên Frontend, hệ thống sẽ thực hiện ghi nhận vào cả bảng legacy tương ứng và bảng hợp nhất `UserBehavior` để đảm bảo tính toàn vẹn:
 
-# POST /api/recommendations/record-view/
-ViewEvent.objects.create(customer_id=uid, product_id=pid)
-UserBehavior.objects.create(user_id=uid, product_id=pid, action='view')
-
-# POST /api/ai/record-behavior/ — endpoint mới cho mọi loại action
-UserBehavior.objects.create(user_id=uid, product_id=pid, action='add_to_cart')
-```
+*   **POST** `/api/recommendations/record-purchase/`
+    ```python
+    PurchaseEvent.objects.create(customer_id=uid, product_id=pid, order_id=oid)
+    UserBehavior.objects.create(user_id=uid, product_id=pid, action='purchase')
+    ```
+*   **POST** `/api/recommendations/record-view/`
+    ```python
+    ViewEvent.objects.create(customer_id=uid, product_id=pid)
+    UserBehavior.objects.create(user_id=uid, product_id=pid, action='view')
+    ```
+*   **POST** `/api/ai/record-behavior/` (Endpoint ghi nhận các hành vi click, search, add_to_cart)
+    ```python
+    UserBehavior.objects.create(user_id=uid, product_id=pid, action='add_to_cart')
+    ```
 
 ---
 
-## 2. Training Pipeline — POST /api/ai/train/
+## 2. Training Pipeline — POST `/api/ai/train/`
 
-Endpoint `TrainModelView` (`views.py` dòng 540–587) chạy **3 bước tuần tự**:
+API huấn luyện tổng hợp `TrainModelView` chạy **4 bước tuần tự**:
 
 ```
-Step 1: Train LSTM/GRU/Transformer → So sánh → Chọn best → Save .pth
-Step 2: Build Neo4j Knowledge Graph → Nodes + Weighted Edges + SIMILAR
-Step 3: Build FAISS Vector Index → Encode products → Save .index
+Bước 1: Huấn luyện Sequence Models ──► So sánh HitRate@5 ──► Lưu Best Model (.pth + metadata.json)
+Bước 2: Xây dựng Đồ thị Tri thức Neo4j ──► Tạo Nodes, Edges và các liên kết SIMILAR
+Bước 3: Xây dựng Vector Index FAISS ──► Chuyển đổi mô tả sản phẩm thành Embeddings và lưu trữ
 ```
 
-### 2.1 Step 1 — Train Sequence Models (`train_ai.py`)
+### 2.1 Bước 1: Huấn luyện Sequence Models (`train_ai.py`)
 
-#### 2.1.1 Chuẩn bị dữ liệu
+#### 2.1.1 Chuẩn bị và sắp xếp chuỗi dữ liệu
 ```python
-# Lấy toàn bộ UserBehavior từ DB
+# Lấy toàn bộ UserBehavior từ cơ sở dữ liệu
 behaviors = UserBehavior.objects.all().values('user_id', 'product_id', 'action', 'timestamp')
 
-# Nhóm theo user, sắp xếp theo thời gian
+# Nhóm theo user_id và sắp xếp tăng dần theo mốc thời gian hành vi
 user_seqs = defaultdict(list)
 for b in sorted(behaviors, key=lambda i: (i['user_id'], str(i['timestamp']))):
     user_seqs[b['user_id']].append({'product_id': b['product_id'], 'action': b['action']})
 ```
 
-#### 2.1.2 Build sequences (sliding window)
+#### 2.1.2 Xây dựng dữ liệu dạng Cửa sổ trượt (Sliding Window)
+Hệ thống sử dụng một cửa sổ trượt có độ dài `seq_len = 10` để tạo dữ liệu huấn luyện:
+*   **Input (X_prod, X_act):** Gồm 10 sản phẩm đã tương tác gần nhất và 10 mã hành vi tương ứng. Nếu chuỗi ngắn hơn 10, hệ thống tự động thêm giá trị `0` (padding) vào phía trước.
+*   **Target (y):** Mã sản phẩm tiếp theo người dùng sẽ tương tác.
+
+*Ánh xạ hành vi (Action mapping):*
 ```python
 ACTION_MAP = {'view': 1, 'click': 2, 'search': 3, 'add_to_cart': 4, 'purchase': 5}
-seq_len = 10  # Chiều dài chuỗi input
-
-# Với mỗi user có >= 2 hành vi:
-for i in range(1, len(seq)):
-    window = seq[max(0, i-seq_len) : i]           # Lấy tối đa 10 hành vi gần nhất
-    X_prod = [product_to_idx[item['product_id']]]  # Chuỗi product index
-    X_act  = [ACTION_MAP[item['action']]]           # Chuỗi action index
-    y      = product_to_idx[seq[i]['product_id']]   # Target: SP tiếp theo
-    # Padding bên trái nếu window < seq_len
 ```
 
-**Ví dụ 1 sample:**
-```
-X_prod: [0, 0, 0, 0, 0, 0, 3, 7, 12, 5]   ← 4 padding + 6 SP đã tương tác
-X_act:  [0, 0, 0, 0, 0, 0, 1, 2, 4,  5]   ← view, click, add_cart, purchase
-y:      8                                    ← SP tiếp theo user sẽ tương tác
-```
+*Ví dụ cấu trúc một mẫu dữ liệu (Sample):*
+*   `X_prod` (Chuỗi sản phẩm): `[0, 0, 0, 0, 3, 7, 12, 5, 2, 9]` (Có 4 padding và 6 sản phẩm đã tương tác)
+*   `X_act` (Chuỗi hành vi): `[0, 0, 0, 0, 1, 2,  4, 5, 1, 4]` (Tương ứng: view, click, add_to_cart, purchase, view, add_to_cart)
+*   `y` (Nhãn/Target sản phẩm tiếp theo): `15` (Sản phẩm tiếp theo người dùng tương tác)
 
-#### 2.1.3 Train/Val/Test Split
+#### 2.1.3 Phân chia dữ liệu (Train/Val/Test Split)
+Dữ liệu sau khi tạo dạng chuỗi sẽ được phân chia ngẫu nhiên theo tỷ lệ:
+*   **70%** dùng để Huấn luyện (Train)
+*   **15%** dùng để Đánh giá trong khi huấn luyện (Validation)
+*   **15%** dùng để Kiểm thử hiệu năng độc lập (Test)
+
+#### 2.1.4 Xử lý mất cân bằng dữ liệu (Class Weights)
+Để tránh mô hình thiên vị (bias) vào các sản phẩm quá phổ biến (Popularity bias), hệ thống sử dụng kỹ thuật tính trọng số lớp đảo ngược (inverse class frequency):
 ```python
-# 70% train / 15% validation / 15% test
-train_test_split(X, y, test_size=0.30)  # → 70% train, 30% tmp
-train_test_split(tmp, test_size=0.50)   # → 15% val, 15% test
+class_counts = np.bincount(y_data)
+weights = 1.0 / class_counts
+weights[0] = 0.0 # Bỏ qua index padding
+class_weights = weights / weights.sum() * len(weights)
 ```
-
-#### 2.1.4 Class Weights (xử lý imbalanced data)
-```python
-class_counts = np.bincount(y_data)        # Đếm số lần mỗi SP xuất hiện làm target
-weights = 1.0 / class_counts              # Inverse frequency
-weights[0] = 0.0                          # Padding index không tính
-class_weights = weights / weights.sum() * len(weights)  # Normalize
-# → SP ít xuất hiện nhận weight cao hơn, tránh model bias về SP phổ biến
-```
+> [!TIP]
+> Các sản phẩm có tần suất xuất hiện ít hơn trong tập dữ liệu sẽ nhận được trọng số phạt lớn hơn khi dự đoán sai, giúp nâng cao chất lượng gợi ý cho các sản phẩm thị trường ngách (Long-tail items).
 
 ---
 
-## 3. Kiến trúc 3 Models
+## 3. Kiến Trúc 3 Sequence Models
 
-### 3.1 LSTM Recommender (`model_lstm.py`)
-```python
-class LSTMRecommender(nn.Module):
-    product_emb = Embedding(num_products+1, 32, padding_idx=0)  # Product vector
-    action_emb  = Embedding(6, 8, padding_idx=0)                # Action vector
-    # Concat: 32 + 8 = 40 chiều
-    lstm = LSTM(input=40, hidden=64, num_layers=2, dropout=0.3, batch_first=True)
-    fc   = Linear(64, num_products+1)                           # Output logits
+### 3.1 LSTM Recommender (`model_lstm.py` / `train_ai.py`)
+*   **Cơ chế Nhúng kép (Dual Embedding):** Concat Product Embedding (32d) và Action Embedding (8d) thành vector đặc trưng kết hợp (40d).
+*   **Lớp LSTM:** Sử dụng 2 lớp LSTM tuần tự, có kích thước ẩn (hidden_dim) là 64, kết hợp với Dropout (0.3) để kiểm soát overfitting.
+*   **Output:** Một lớp Tuyến tính (Linear) chiếu từ hidden state cuối cùng (ở bước thời gian thứ 10) về số chiều sản phẩm để tính Logits xác suất.
 
-    def forward(x_prod, x_act):
-        emb = concat(product_emb(x_prod), action_emb(x_act))   # [batch, seq, 40]
-        out, _ = lstm(emb)                                       # [batch, seq, 64]
-        return fc(out[:, -1, :])                                 # [batch, num_products+1]
-```
-**Đặc điểm:** 2-layer LSTM, Forget/Input/Output gates giữ long-term memory, ~50K params.
+### 3.2 GRU Recommender (`model_gru.py` / `train_ai.py`)
+*   **Kiến trúc:** Hoàn toàn tương đồng về mặt embedding và số chiều đầu ra như LSTM, nhưng thay thế lớp LSTM bằng 2 lớp GRU.
+*   **Đặc điểm:** Không có cell state, chỉ sử dụng cổng cập nhật (Update Gate) và cổng thiết lập lại (Reset Gate). Phù hợp với các tập dữ liệu nhỏ nhờ hội tụ nhanh và ít tham số hơn.
 
-### 3.2 GRU Recommender (`model_gru.py`)
-```python
-class GRURecommender(nn.Module):
-    # Cùng kiến trúc embedding như LSTM
-    product_emb = Embedding(num_products+1, 32, padding_idx=0)
-    action_emb  = Embedding(6, 8, padding_idx=0)
-    gru  = GRU(input=40, hidden=64, num_layers=2, dropout=0.3, batch_first=True)
-    fc   = Linear(64, num_products+1)
-```
-**Đặc điểm:** Ít tham số hơn LSTM (không có cell state, chỉ có Reset + Update gates). Hội tụ nhanh hơn trên dataset nhỏ, ít overfitting.
+### 3.3 Transformer Recommender (`model_transformer.py` / `train_ai.py`)
+*   **Nhúng sản phẩm:** Sử dụng số chiều lớn hơn để tăng năng lực biểu diễn: Product Embedding (64d) + Action Embedding (8d) = 72d.
+*   **Vị trí nhúng (Positional Encoding):** Sử dụng *Learnable Positional Embedding* thay vì dạng hình sin cố định, phù hợp hơn với chuỗi hành vi độ dài ngắn (10).
+*   **Lớp Transformer:** Sử dụng 1 lớp `TransformerEncoderLayer` với 2 Attention Heads, chiều rộng Feed-forward là 128 và Dropout tăng cường lên 0.4.
 
-### 3.3 Transformer Recommender (`model_transformer.py`)
-```python
-class TransformerRecommender(nn.Module):
-    product_emb   = Embedding(num_products+1, 64, padding_idx=0)  # Lớn hơn LSTM (64 vs 32)
-    action_emb    = Embedding(6, 8, padding_idx=0)
-    # d_model = 64 + 8 = 72
-    pos_embedding = Embedding(seq_len=10, d_model=72)             # Learnable positional encoding
-    encoder       = TransformerEncoder(
-        TransformerEncoderLayer(d_model=72, nhead=2, dim_feedforward=128, dropout=0.4),
-        num_layers=1
-    )
-    fc = Linear(72, num_products+1)
+### 3.4 So sánh thông số kỹ thuật 3 mô hình
 
-    def forward(x_prod, x_act):
-        pos = arange(seq_len).expand(batch, -1)
-        emb = concat(product_emb(x_prod), action_emb(x_act))  # [batch, 10, 72]
-        emb = emb + pos_embedding(pos)                          # Cộng positional
-        out = encoder(emb)                                       # Self-attention
-        return fc(out[:, -1, :])                                 # [batch, num_products+1]
-```
-
-**Đặc điểm:**
-- `embedding_dim=64` (lớn hơn LSTM/GRU=32) bù cho chỉ 1 encoder layer
-- `dropout=0.4` (cao hơn LSTM/GRU=0.3) vì self-attention dễ memorize dataset nhỏ
-- **Learnable positional encoding** thay vì sinusoidal — phù hợp sequence ngắn (10 steps)
-- `nhead=2` — 2 attention heads, mỗi head 36 chiều (72/2)
-
-### 3.4 So sánh 3 Models
-
-| Tiêu chí | LSTM | GRU | Transformer |
-|----------|------|-----|-------------|
-| Embedding dim | 32 | 32 | 64 |
-| Hidden dim | 64 | 64 | 128 (feedforward) |
-| Input dim | 40 | 40 | 72 |
-| Layers | 2 LSTM layers | 2 GRU layers | 1 encoder layer |
-| Dropout | 0.3 | 0.3 | 0.4 |
-| Gates | Forget+Input+Output | Reset+Update | Self-Attention |
-| Positional info | Implicit (sequential) | Implicit | Explicit (pos_embedding) |
-| Ưu điểm | Long-term memory tốt | Nhanh, ít params | Capture global patterns |
-| Nhược điểm | Chậm hơn GRU | Kém hơn LSTM ở long seq | Dễ overfit dataset nhỏ |
+| Tiêu chí | LSTM Recommender | GRU Recommender | Transformer Recommender |
+| :--- | :--- | :--- | :--- |
+| **Product Embedding Dim** | 32 | 32 | 64 |
+| **Action Embedding Dim** | 8 | 8 | 8 |
+| **Tổng số chiều vào (d_model)** | 40 | 40 | 72 |
+| **Kích thước ẩn (Hidden/FFN)** | 64 (Hidden state) | 64 (Hidden state) | 128 (Feed-forward) |
+| **Số lượng tầng (Layers)** | 2 tầng LSTM | 2 tầng GRU | 1 tầng Encoder |
+| **Tỷ lệ Dropout** | 0.3 | 0.3 | 0.4 (Tăng cường để tránh Overfit) |
+| **Thông tin vị trí** | Tự học ngầm qua tuần tự dòng | Tự học ngầm qua tuần tự dòng | Học tường minh qua Positional Embedding |
+| **Số lượng tham số (Params)** | Trung bình | Thấp nhất | Cao nhất |
 
 ---
 
-## 4. Training Loop — Chi tiết cơ chế train
+## 4. Huấn Luyện và Đánh Giá Mô Hình
 
-### 4.1 Pipeline chung cho cả 3 models
-```python
-optimizer = Adam(lr=0.001, weight_decay=1e-4)          # L2 regularization
-criterion = CrossEntropyLoss(weight=class_weights, label_smoothing=0.1)
-scheduler = ReduceLROnPlateau(mode='min', patience=3, factor=0.5)
-```
+### 4.1 Cấu hình tối ưu hóa chung
+*   **Bộ tối ưu:** Adam Optimizer với `Learning Rate = 0.001` và `Weight Decay (L2) = 1e-4`.
+*   **Hàm mất mát:** CrossEntropyLoss kết hợp nhãn mượt mà `label_smoothing = 0.1` và bộ trọng số mất cân bằng lớp `class_weights`.
+*   **Giảm LR tự động:** Sử dụng `ReduceLROnPlateau` tự động giảm một nửa tốc độ học nếu loss tập Validation không giảm sau 3 epochs.
+*   **Cắt Gradient (Gradient Clipping):** Cắt định mức gradient tại `max_norm = 1.0` tránh bùng nổ gradient khi cập nhật trọng số.
 
-### 4.2 Mỗi epoch
-```
-Training phase:
-  for batch in train_loader:
-    logits = model(x_prod, x_act)          # Forward pass
-    loss = criterion(logits, targets)       # Weighted CE + label smoothing
-    loss.backward()                         # Backpropagation
-    clip_grad_norm_(params, max_norm=1.0)   # Gradient clipping (tránh exploding)
-    optimizer.step()                        # Update weights
+### 4.2 Dừng huấn luyện sớm (Early Stopping)
+Tiến trình huấn luyện của từng mô hình sẽ dừng sớm nếu chỉ số **HitRate@5** trên tập Validation không có sự cải thiện sau **7 epochs liên tiếp** (`patience = 7`). Nếu hai epochs có cùng điểm HitRate@5, hệ thống sẽ ưu tiên chọn epoch có `val_loss` thấp hơn.
 
-Validation phase:
-  for batch in val_loader:
-    logits = model(x_prod, x_act)
-    val_loss = criterion(logits, targets)
-    hitrate@5 = (topk(logits, 5) contains target).mean()   # Metric chính
-  scheduler.step(val_loss)                  # Giảm LR nếu val_loss plateau
-```
+### 4.3 Đánh giá và Chọn mô hình thắng cuộc
+Sau khi huấn luyện cả 3 mô hình, hệ thống sẽ tải lại trạng thái tốt nhất (Best Weights) của từng mô hình và chạy đánh giá trên tập dữ liệu Test độc lập để thu thập các chỉ số:
+*   **HitRate@K (K=5, 10):** Tần suất sản phẩm đích thực nằm trong Top-K sản phẩm dự đoán của mô hình.
+*   **NDCG@K (Normalized Discounted Cumulative Gain):** Đánh giá vị trí xếp hạng của sản phẩm đích trong Top-K (vị trí càng cao điểm càng lớn).
+*   **Test Accuracy & Test Loss**
 
-### 4.3 Early Stopping
-```python
-# Điều kiện: HitRate@5 không cải thiện sau `patience=7` epochs
-# Tie-break: nếu HitRate@5 bằng nhau → chọn model có val_loss thấp hơn
-if cur_hitrate5 > best_hitrate5 or (same_hitrate and val_loss < best_val_loss):
-    save_best_state()
-    epochs_no_improve = 0
-else:
-    epochs_no_improve += 1
-    if epochs_no_improve >= 7: break  # Stop
-```
-
-### 4.4 Benchmark & Model Selection
-```python
-# Train cả 3 models trên cùng dataset
-for name in ['lstm', 'gru', 'transformer']:
-    model = build_model(name)
-    train(model, train_loader, val_loader)
-    test_metrics = evaluate(model, test_loader)
-    benchmark[name] = {hitrate@5, hitrate@10, ndcg@5, ndcg@10, test_acc, test_loss}
-
-# Chọn model có HitRate@5 cao nhất trên validation set
-best_model = max(benchmark, key=lambda m: benchmark[m]['hitrate@5'])
-torch.save(best_state, 'ai_models/lstm_recommender.pth')
-json.dump(metadata, 'ai_models/lstm_metadata.json')  # Lưu cả architecture name
-```
-
-### 4.5 Evaluation Metrics
-- **HitRate@K**: Target product có nằm trong top-K predictions không? (binary, 0 hoặc 1)
-- **NDCG@K**: Target nằm ở vị trí nào trong top-K? Vị trí cao hơn → score cao hơn (`1/log2(rank+2)`)
-- **Confusion Matrix**: Visualize bằng seaborn heatmap, lưu `reports/confusion_matrix_best_model.png`
-
-### 4.6 Training Artifacts (output)
-```
-ai_models/
-├── lstm_recommender.pth              # Best model weights
-├── lstm_metadata.json                # product_to_idx, architecture, benchmark
-├── reports/
-│   ├── dataset_action_distribution.png
-│   ├── dataset_sequence_length_distribution.png
-│   ├── dataset_preview_20_rows.png
-│   ├── class_distribution.png
-│   ├── training_curves_lstm.png
-│   ├── training_curves_gru.png
-│   ├── training_curves_transformer.png
-│   ├── model_comparison_accuracy_loss_val_metrics.png
-│   ├── topk_metrics_comparison.png
-│   └── confusion_matrix_best_model.png
-```
+> [!IMPORTANT]
+> Mô hình có điểm **HitRate@5** cao nhất trên tập Validation sẽ được chọn làm **Best Model**. Trọng số mô hình này được lưu vào file `lstm_recommender.pth`, đồng thời siêu tham số và kết quả so sánh được ghi nhận tại `lstm_metadata.json`.
 
 ---
 
 ## 5. Neo4j Knowledge Graph (`graph_service.py`)
 
-### 5.1 Graph Schema
-```
-Nodes:
-  • User     {id}
-  • Product  {id, name, price, category}
-  • Category {id, name}
+### 5.1 Lược đồ đồ thị (Graph Schema)
 
-Edges:
-  • (User)-[:VIEWED {count, weight}]→(Product)         weight = 1 × count
-  • (User)-[:ADDED_TO_CART {count, weight}]→(Product)   weight = 3 × count
-  • (User)-[:PURCHASED {count, weight}]→(Product)       weight = 5 × count
-  • (Product)-[:BELONGS_TO]→(Category)
-  • (Product)-[:SIMILAR {score, reason}]→(Product)      Bidirectional
 ```
+Nodes (Thực thể):
+  (User)     {id}
+  (Product)  {id, name, price, category}
+  (Category) {id, name}
 
-### 5.2 Build Graph (chạy trong POST /api/ai/train/)
-```python
-# 1. Clear existing → CREATE constraints (UNIQUE on id)
-# 2. Create Category nodes từ product-service API
-# 3. Create Product nodes + BELONGS_TO edges
-# 4. Aggregate behaviors per user per product:
-user_product_actions[uid][pid] = {'view': count, 'add_to_cart': count, 'purchase': count}
-# 5. Create User nodes + weighted behavior edges
-# 6. Build SIMILAR edges (2 cách)
+Edges (Quan hệ):
+  (User)-[:VIEWED {count, weight}]──►(Product)          weight = 1 × count
+  (User)-[:ADDED_TO_CART {count, weight}]──►(Product)    weight = 3 × count
+  (User)-[:PURCHASED {count, weight}]──►(Product)        weight = 5 × count
+  (Product)-[:BELONGS_TO]──►(Category)
+  (Product)-[:SIMILAR {score, reason}]◄──►(Product)      (Mối quan hệ hai chiều)
 ```
 
-### 5.3 SIMILAR Edges — 2 nguồn
-**Cách 1 — Same Category (score=1.0):**
+### 5.2 Cơ chế tạo liên kết tương đồng `SIMILAR` giữa hai sản phẩm
+
+Liên kết `SIMILAR` trên đồ thị Neo4j được tạo thành từ 2 nguồn tín hiệu bổ trợ:
+
+*   **Nguồn 1: Cùng Danh mục (Same Category - Score mặc định = 1.0)**
+    ```cypher
+    MATCH (p1:Product)-[:BELONGS_TO]->(c:Category)<-[:BELONGS_TO]-(p2:Product)
+    WHERE p1.id < p2.id
+    MERGE (p1)-[s:SIMILAR {reason: 'same_category'}]->(p2)
+      ON CREATE SET s.score = 1.0
+      ON MATCH SET s.score = s.score + 1.0
+    ```
+*   **Nguồn 2: Đồng Mua sắm (Co-purchase Pattern - Tăng cường dựa trên số lượng khách hàng mua chung)**
+    ```cypher
+    MATCH (u:User)-[:PURCHASED]->(p1:Product), (u)-[:PURCHASED]->(p2:Product)
+    WHERE p1.id < p2.id
+    WITH p1, p2, COUNT(u) AS co_buyers
+    MERGE (p1)-[s:SIMILAR]->(p2)
+      ON CREATE SET s.score = co_buyers * 0.5, s.reason = 'co_purchase'
+      ON MATCH SET s.score = s.score + (co_buyers * 0.5)
+    ```
+
+### 5.3 Truy vấn Cypher gợi ý sản phẩm dựa trên hành vi đồ thị
+Khi lấy gợi ý từ đồ thị cho một người dùng, hệ thống duyệt từ User qua các sản phẩm họ đã tương tác, tìm các sản phẩm tương tự (`SIMILAR`) chưa từng mua:
 ```cypher
-MATCH (p1:Product)-[:BELONGS_TO]->(c:Category)<-[:BELONGS_TO]-(p2:Product)
-WHERE p1.id < p2.id
-CREATE (p1)-[:SIMILAR {score: 1.0, reason: 'same_category'}]->(p2)
-CREATE (p2)-[:SIMILAR {score: 1.0, reason: 'same_category'}]->(p1)
-```
-
-**Cách 2 — Co-purchase Pattern (score = co_buyers × 0.5):**
-```cypher
-MATCH (u:User)-[:PURCHASED]->(p1:Product), (u)-[:PURCHASED]->(p2:Product)
-WHERE p1.id < p2.id
-WITH p1, p2, COUNT(u) AS co_buyers
-MERGE (p1)-[s:SIMILAR]->(p2)
-  ON CREATE SET s.score = co_buyers * 0.5, s.reason = 'co_purchase'
-  ON MATCH SET s.score = s.score + co_buyers * 0.5
-```
-VD: 3 users cùng mua SP A và B → A↔B SIMILAR score = 1.5 (3×0.5).
-
-### 5.4 Graph Traversal — User Recommendations
-```cypher
-MATCH (u:User {id: $uid})-[r:PURCHASED|VIEWED|ADDED_TO_CART]->(p:Product)
-      -[s:SIMILAR]->(rec:Product)
-WHERE NOT EXISTS { MATCH (u)-[:PURCHASED]->(rec) }   -- Loại SP đã mua
+MATCH (u:User {id: $uid})-[r:PURCHASED|VIEWED|ADDED_TO_CART]->(p:Product)-[s:SIMILAR]->(rec:Product)
+WHERE NOT EXISTS { MATCH (u)-[:PURCHASED]->(rec) }
 WITH rec, SUM(r.weight * s.score) AS total_score
-RETURN rec ORDER BY total_score DESC LIMIT $limit
+RETURN rec.id AS product_id, total_score
+ORDER BY total_score DESC LIMIT $limit
 ```
-**Ý nghĩa:** User → SP đã tương tác → SIMILAR → SP mới. Score = Σ(behavior_weight × similarity_score).
 
 ---
 
-## 6. Hybrid Engine (`hybrid.py`)
+## 6. Hybrid Recommendation Engine (`hybrid.py`)
 
-### 6.1 Công thức
-```
-final_score = 0.40 × lstm_score + 0.35 × graph_score + 0.25 × rag_score
-```
+### 6.1 Công thức tính điểm tích hợp (Hybrid Score)
+Hệ thống kết hợp cả 3 nguồn dự báo để ra điểm số cuối cùng. Trước khi cộng, điểm của mỗi nguồn được chuẩn hóa (Normalize) về dải `[0.0, 1.0]`:
 
-### 6.2 Luồng `hybrid_recommend()`
-```python
-def hybrid_recommend(user_id, product_sequence, query, limit, exclude_ids):
-    all_scores = {}  # pid → {lstm: x, graph: y, rag: z}
+$$\text{Final Score} = w_1 \times S_{\text{LSTM}} + w_2 \times S_{\text{Graph}} + w_3 \times S_{\text{RAG}}$$
 
-    # 1. LSTM — nếu có product_sequence
-    lstm_results = lstm_service.predict(product_sequence, top_k=limit*3)
-    # → [(pid, probability), ...]
+*Trọng số mặc định của hệ thống:*
+*   $w_1$ (LSTM): **0.40** (Bám sát ý định hành vi ngắn hạn)
+*   $w_2$ (Graph): **0.35** (Khai thác hành vi cộng đồng và liên kết mạng lưới)
+*   $w_3$ (RAG): **0.25** (Tìm kiếm tương đồng ngữ nghĩa văn bản)
 
-    # 2. Graph — nếu có user_id
-    graph_results = neo4j_service.get_user_recommendations(user_id, limit=limit*3)
-    # → [(pid, total_score), ...]
-
-    # 3. RAG — nếu có query text
-    rag_results = rag_service.search(query, top_k=limit*3)
-    # → [(meta, similarity_score), ...]
-
-    # Normalize mỗi nguồn về [0, 1]: score / max_score
-    # Combine: 0.4×lstm + 0.35×graph + 0.25×rag
-    # Sort descending, return top-limit
-```
-
-### 6.3 `hybrid_similar()` — SP tương tự
-```python
-# Khi user xem 1 SP → tìm SP tương tự
-# Chỉ dùng Graph + RAG (không cần user sequence):
-final_score = 0.6 × graph_score + 0.4 × rag_score
-```
-
-### 6.4 Tại sao cần Hybrid?
-| Model đơn lẻ | Hạn chế |
-|--------------|---------|
-| LSTM only | Cold-start (user mới không có sequence) |
-| Graph only | Chỉ biết quan hệ đã có, không hiểu ngữ nghĩa SP |
-| RAG only | Không biết hành vi cá nhân user |
-| **Hybrid** | **Bù trừ lẫn nhau:** LSTM dự đoán sequence → Graph mở rộng qua quan hệ → RAG bổ sung semantic |
+### 6.2 Các hàm phối hợp trong `hybrid.py`
+*   `hybrid_recommend(user_id, product_sequence, query, limit, exclude_ids)`: Gợi ý sản phẩm cho trang Dashboard. Kết hợp đầy đủ 3 nguồn.
+*   `hybrid_similar(product_id, query, limit)`: Tìm kiếm sản phẩm tương tự khi người dùng xem một sản phẩm cụ thể. Sử dụng công thức tinh giản chỉ kết hợp Graph và RAG (tỷ lệ **0.6 × Graph + 0.4 × RAG**), không yêu cầu chuỗi hành vi người dùng.
 
 ---
 
-## 7. Luồng User nhận Recommend khi truy cập Dashboard
+## 7. Quy trình Phục vụ Gợi ý trên Dashboard
 
-### 7.1 Flow hoàn chỉnh
+Khi người dùng mở trang chủ, tiến trình sau sẽ diễn ra tại API Endpoint của Recommender Service:
+
 ```
-Customer mở trang chủ
-  │
-  ├─ Frontend gọi: GET /api/recommendations/customer/{customer_id}/?limit=6
-  │
-  ├─ Backend (CustomerRecommendationsView):
-  │   ├─ Lấy purchased_ids từ PurchaseEvent (để exclude)
-  │   ├─ Lấy viewed_ids từ ViewEvent
-  │   ├─ Lấy recent 20 product_ids từ UserBehavior (order by -timestamp)
-  │   ├─ Build user_profile: Counter({'domain:electronics': 5, 'category:laptops': 3, ...})
-  │   │
-  │   ├─ Nếu user có behavior data:
-  │   │   ├─ Gọi hybrid_recommend(user_id, product_sequence=recent, exclude=purchased)
-  │   │   ├─ Hybrid trả về [{product_id, score, sources: {lstm, graph, rag}}]
-  │   │   ├─ Personalization boost: ai_score + profile_match × 0.2 - rank × 0.001
-  │   │   ├─ Sort by final_score → fetch product details → return top-6
-  │   │   └─ Nếu hybrid fail → fallback
-  │   │
-  │   └─ Fallback (user mới hoặc hybrid fail):
-  │       ├─ Profile-based: lọc SP cùng domain/category user đã xem → sort by boost
-  │       ├─ Collaborative: co-purchase từ PurchaseEvent
-  │       └─ Random: lấy SP bất kỳ nếu vẫn thiếu
-  │
-  └─ Frontend hiển thị: "Gợi ý cho bạn" section trên dashboard
+Người dùng truy cập Dashboard ──► Gọi API GET /api/recommendations/customer/{customer_id}/
+                                                     │
+                                                     ▼
+                                      Truy vấn DB lấy thông tin:
+                                 ├── Lấy purchased_ids (để loại bỏ)
+                                 ├── Lấy viewed_ids
+                                 └── Lấy 20 hành vi gần nhất từ UserBehavior
+                                                     │
+                                                     ▼
+                                         Có dữ liệu hành vi?
+                                         ├── [CÓ] ──► Chạy Hybrid Engine:
+                                         │             ├── 1. Gọi hybrid_recommend()
+                                         │             ├── 2. Tính điểm Personalization Boost
+                                         │             └── 3. Sắp xếp và trả về Top-K
+                                         │
+                                         └── [KHÔNG] ─► Chạy Luồng Fallback:
+                                                       ├── 1. Lọc sản phẩm cùng Category/Domain ưa thích
+                                                       ├── 2. Gợi ý theo sản phẩm đồng mua sắm chung
+                                                       └── 3. Bổ sung sản phẩm phổ biến/ngẫu nhiên
 ```
 
-### 7.2 Personalization Boost trong views.py
+### 7.1 Cơ chế Tăng Cường Cá Nhân Hóa (Personalization Boost)
+Trong `CustomerRecommendationsView`, hệ thống xây dựng một hồ sơ sở thích nhanh (`user_profile`) dựa trên đếm tần suất các thẻ đặc trưng (ví dụ: `domain:books`, `category:fiction`) từ các sản phẩm người dùng đã xem và mua:
 ```python
+# views.py
 def _personalization_boost(product, user_profile):
-    tags = _product_tags(product)  # {'domain:electronics', 'category:laptops'}
+    tags = _product_tags(product) # Ví dụ: {'domain:books', 'category:fiction'}
     return sum(user_profile.get(tag, 0) for tag in tags)
 
-# Trong CustomerRecommendationsView:
+# Điểm số cuối cùng sau khi cộng boost và trừ phạt thứ hạng (rank tie-break)
 for item in hybrid_results:
-    ai_score = item['score']
+    product = products_dict.get(item['product_id'])
     boost = _personalization_boost(product, user_profile)
-    final_score = ai_score + boost * 0.2 - rank * 0.001  # rank tie-break
+    item['final_score'] = item['score'] + (boost * 0.2) - (rank * 0.001)
 ```
 
 ---
 
-## 8. Impact Analysis — Khi customer tương tác sản phẩm
+## 8. Phân Tích Tác Động của Hành Vi Người Dùng
 
-### 8.1 Customer VIEW 1 product
-```
-Frontend gọi: POST /api/recommendations/record-view/
-  ├─ ViewEvent.create(customer_id, product_id)     ← Legacy table
-  ├─ UserBehavior.create(user_id, product_id, action='view')  ← AI table
-  │
-  Ảnh hưởng ngay lập tức:
-  ├─ Trending: ViewEvent count tăng → SP có thể lên Popular
-  ├─ Chatbot: viewed_pids thêm SP → user_profile thay đổi → FAISS search boost
-  │
-  Ảnh hưởng sau khi retrain:
-  ├─ LSTM: view event thêm vào sequence → model học pattern mới
-  ├─ Neo4j: VIEWED edge weight += 1 (α=1, thấp nhất)
-  └─ Hybrid: graph_score thay đổi nhẹ
-```
-**Trọng số ảnh hưởng:** Thấp nhất (weight=1). View chỉ thể hiện "đã xem", chưa chắc quan tâm.
+Mỗi tương tác của khách hàng lên Frontend sẽ làm thay đổi điểm số gợi ý ngay lập tức hoặc sau khi chạy cập nhật huấn luyện định kỳ:
 
-### 8.2 Customer ADD TO CART 1 product
-```
-Frontend gọi: POST /api/ai/record-behavior/ {action: 'add_to_cart'}
-  ├─ UserBehavior.create(user_id, product_id, action='add_to_cart')
-  │
-  Ảnh hưởng sau khi retrain:
-  ├─ LSTM: action_emb(4) cho add_to_cart → model phân biệt với view
-  ├─ Neo4j: ADDED_TO_CART edge weight += 3 (β=3, trung bình)
-  └─ Hybrid: graph_score tăng đáng kể (×3 so với view)
-```
-**Trọng số ảnh hưởng:** Trung bình (weight=3). Add to cart = intent mua khá rõ.
-
-### 8.3 Customer PURCHASE 1 product
-```
-Frontend gọi: POST /api/recommendations/record-purchase/
-  ├─ PurchaseEvent.create(customer_id, product_id, order_id)  ← Có order_id
-  ├─ UserBehavior.create(user_id, product_id, action='purchase')
-  │
-  Ảnh hưởng ngay lập tức:
-  ├─ Exclude: SP này bị loại khỏi recommendations (purchased_ids)
-  ├─ Co-purchase: nếu đơn hàng có nhiều SP → PurchaseEvent liên kết qua order_id
-  │
-  Ảnh hưởng sau khi retrain:
-  ├─ LSTM: action_emb(5) cho purchase → signal mạnh nhất
-  ├─ Neo4j: PURCHASED edge weight += 5 (γ=5, cao nhất)
-  ├─ Neo4j SIMILAR: co-purchase pattern → tạo/tăng SIMILAR edge giữa các SP
-  ├─ Chatbot: purchased_pids → giảm boost ×0.3 (tránh gợi ý lại SP đã mua)
-  └─ Hybrid: SP đã mua bị exclude hoàn toàn khỏi kết quả
-```
-**Trọng số ảnh hưởng:** Cao nhất (weight=5). Purchase = strong intent, ảnh hưởng nhiều nhất.
-
-### 8.4 Tóm tắt trọng số
-
-| Hành vi | Weight | Ảnh hưởng LSTM | Ảnh hưởng Neo4j | Ảnh hưởng Recommend |
-|---------|--------|---------------|-----------------|---------------------|
-| View | 1 | Thêm vào sequence (action_emb=1) | VIEWED edge +1 | Nhẹ |
-| Click | 2 | action_emb=2 | Gộp chung VIEWED | Nhẹ |
-| Search | 3 | action_emb=3 | Không tạo edge | Chỉ LSTM |
-| Add to Cart | 4 | action_emb=4 | ADDED_TO_CART +3 | Trung bình |
-| Purchase | 5 | action_emb=5 | PURCHASED +5, SIMILAR tăng | Cao + Exclude |
+| Hành vi người dùng | Trọng số (Weight) | Tác động tức thì (Real-time) | Tác động sau khi Huấn luyện lại (Retrain) |
+| :--- | :--- | :--- | :--- |
+| **Xem sản phẩm (View)** | **1** | Bổ sung sản phẩm vào `ViewEvent`. Thay đổi hồ sơ `user_profile` dẫn đến cập nhật điểm Personalization Boost. | Đưa vào chuỗi huấn luyện mô hình sequence (LSTM/GRU/Transformer) với mã hành vi 1. Tạo/tăng nhẹ liên kết `VIEWED` trong Neo4j. |
+| **Nhấp chuột (Click)** | **2** | Không có bảng legacy riêng. | Ghi nhận hành vi click vào chuỗi huấn luyện (mã hành vi 2). |
+| **Tìm kiếm (Search)** | **3** | Không có bảng legacy riêng. | Ghi nhận hành vi tìm kiếm vào chuỗi huấn luyện (mã hành vi 3). |
+| **Thêm giỏ hàng (Add to Cart)** | **4** | Không có bảng legacy riêng. | Đưa vào chuỗi huấn luyện (mã hành vi 4). Tạo/tăng liên kết `ADDED_TO_CART` trên Neo4j với trọng số cộng thêm 3. |
+| **Mua hàng (Purchase)** | **5** | Thêm vào `PurchaseEvent`. Loại bỏ ngay lập tức sản phẩm này khỏi danh sách gợi ý của người dùng (Exclude list). | Đưa vào chuỗi huấn luyện (mã hành vi 5). Tạo liên kết `PURCHASED` trên Neo4j với trọng số 5. Cập nhật các liên kết đồng mua sắm `SIMILAR` giữa các sản phẩm trong cùng giỏ hàng. |
 
 ---
 
-## 9. Recommend sản phẩm mới dựa trên behavior — Cơ chế chi tiết
+## 9. API Endpoints Quản lý Hệ Thống
 
-### 9.1 Ví dụ cụ thể
-```
-User #1 behavior sequence:
-  1. View  Laptop A        → action_emb(1)
-  2. Click Laptop A        → action_emb(2)
-  3. View  Laptop B        → action_emb(1)
-  4. Add_cart Laptop A     → action_emb(4)
-  5. Purchase Laptop A     → action_emb(5)
-  6. View  Phone X         → action_emb(1)
-
-Khi user truy cập Dashboard:
-
-LSTM predict:
-  Input: [LaptopA, LaptopA, LaptopB, LaptopA, LaptopA, PhoneX] + actions
-  → Softmax → Top predictions: [PhoneY: 0.35, LaptopC: 0.28, CaseX: 0.15, ...]
-
-Neo4j traversal:
-  User#1 -[:PURCHASED]→ LaptopA -[:SIMILAR]→ LaptopC (same_category, score=1.0)
-  User#1 -[:VIEWED]→ PhoneX -[:SIMILAR]→ PhoneY (same_category, score=1.0)
-  User#1 -[:PURCHASED]→ LaptopA -[:SIMILAR]→ CaseZ (co_purchase, score=0.5)
-  → Scores: LaptopC=5.0, PhoneY=1.0, CaseZ=2.5 (weight×similarity)
-
-RAG semantic: (không có query text → skip)
-
-Hybrid combine (exclude LaptopA vì đã mua):
-  PhoneY:  0.4×0.35 + 0.35×(1/5) + 0.25×0 = 0.21
-  LaptopC: 0.4×0.28 + 0.35×(5/5) + 0.25×0 = 0.462
-  CaseZ:   0.4×0.15 + 0.35×(2.5/5)+ 0.25×0 = 0.235
-  → Sorted: LaptopC (0.46) > CaseZ (0.24) > PhoneY (0.21)
-```
-
-### 9.2 Cold Start — User mới
-```
-User mới (không có behavior) → Hybrid LSTM + Graph đều trống
-  → Fallback: Profile-based (nếu có vài view) hoặc Popular products
-  → Khi user bắt đầu view/purchase → sequence tích lũy → Hybrid hoạt động sau retrain
-```
+| URL Endpoint | Phương thức | Chức năng |
+| :--- | :--- | :--- |
+| `/api/ai/train/` | `POST` | Thực hiện huấn luyện song song 3 mô hình, cập nhật Neo4j và build lại chỉ mục FAISS. |
+| `/api/ai/status/` | `GET` | Kiểm tra trạng thái hoạt động của các thành phần AI (Model đang dùng, số sản phẩm trong FAISS, Neo4j connection). |
+| `/api/ai/record-behavior/` | `POST` | Ghi nhận hành vi người dùng trực tiếp vào bảng `UserBehavior`. |
+| `/api/ai/seed-behavior/` | `POST` | Sinh dữ liệu mô phỏng hành vi phục vụ mục đích kiểm thử hệ thống. |
+| `/api/recommendations/customer/{id}/` | `GET` | Trả về danh sách sản phẩm gợi ý cá nhân hóa cho khách hàng (trang chủ). |
+| `/api/recommendations/products/{id}/similar/` | `GET` | Tìm các sản phẩm tương tự sản phẩm đang xem (trang chi tiết sản phẩm). |
+| `/api/recommendations/popular/` | `GET` | Lấy danh sách sản phẩm phổ biến nhất hệ thống (Trending). |
 
 ---
 
-## 10. API Endpoints tổng hợp
+## 10. Trả Lời Nhanh — Bộ Câu Hỏi Vấn Đáp Kỹ Thuật (Q&A)
 
-| Endpoint | Method | Chức năng |
-|----------|--------|-----------|
-| `/api/ai/train/` | POST | Train 3 models + Build graph + Build FAISS |
-| `/api/ai/recommend/?user_id=1` | GET | Hybrid recommend cho user |
-| `/api/ai/recommend/` | POST | Hybrid recommend với custom params |
-| `/api/ai/record-behavior/` | POST | Ghi UserBehavior (view/click/cart/purchase) |
-| `/api/ai/seed-behavior/` | POST | Tạo synthetic data cho testing |
-| `/api/ai/status/` | GET | Check trạng thái LSTM, Graph, FAISS |
-| `/api/recommendations/customer/{id}/` | GET | Personalized recommend (hybrid + fallback) |
-| `/api/recommendations/products/{id}/similar/` | GET | SP tương tự (hybrid_similar) |
-| `/api/recommendations/popular/` | GET | Trending/popular products |
-| `/api/recommendations/record-view/` | POST | Ghi ViewEvent + UserBehavior |
-| `/api/recommendations/record-purchase/` | POST | Ghi PurchaseEvent + UserBehavior |
+### Q1: Hệ thống huấn luyện bao nhiêu mô hình? Cơ chế chọn lựa mô hình tốt nhất hoạt động ra sao?
+Hệ thống huấn luyện song song **3 mô hình học sâu**: LSTM, GRU và Transformer Encoder trên cùng một tập dữ liệu chuỗi hành vi.
+*   **Tiêu chí chọn lựa:** Hệ thống tính toán chỉ số **HitRate@5** trên tập Validation. Mô hình nào có HitRate@5 cao nhất sẽ được chọn làm **Best Model**. Nếu điểm số bằng nhau, mô hình có hàm mất mát `val_loss` thấp hơn sẽ được ưu tiên. Trọng số của mô hình chiến thắng được lưu vào file `lstm_recommender.pth` để phục vụ dự đoán.
 
----
+### Q2: Cơ chế Nhúng kép (Dual Embedding) hoạt động như thế nào? Tại sao lại cần thiết?
+Mỗi bước thời gian trong chuỗi hành vi đầu vào của mô hình học sâu sẽ nhận đồng thời 2 nguồn thông tin: ID sản phẩm và Loại hành động (action). Hệ thống chuyển đổi chúng thông qua hai bảng nhúng riêng biệt: `product_embedding` và `action_embedding` rồi ghép nối (concatenate) chúng lại làm một vector đầu vào duy nhất.
+*   **Tác dụng:** Giúp mô hình phân biệt được mức độ quan tâm của người dùng. Ví dụ, hành vi *xem sản phẩm A* (ít quan tâm, action weight = 1) sẽ được đại diện khác biệt hoàn toàn với hành vi *mua sản phẩm A* (cực kỳ quan tâm, action weight = 5).
 
-## 11. Trả lời nhanh — Câu hỏi vấn đáp (30 giây)
+### Q3: Các trọng số liên kết (edges weight) trong đồ thị Neo4j được quy định thế nào?
+Để phản ánh đúng mức độ tương tác của khách hàng, Neo4j quy định trọng số cho mỗi hành vi như sau:
+*   `VIEWED` (Xem): **1**
+*   `ADDED_TO_CART` (Thêm vào giỏ): **3**
+*   `PURCHASED` (Mua hàng): **5**
+Các trọng số này sẽ được nhân với độ tương đồng của sản phẩm để tính ra điểm ưu tiên gợi ý cuối cùng trên đồ thị.
 
-**Q1: Hệ thống train bao nhiêu model? Chọn best bằng cách nào?**
-→ 3 models: LSTM, GRU, Transformer. Train trên cùng dataset, so sánh HitRate@5 trên validation set, chọn model cao nhất. Lưu 1 file `.pth` duy nhất.
+### Q4: Công thức tính điểm phối hợp của bộ công cụ gợi ý Hybrid là gì?
+Điểm số gợi ý cuối cùng kết hợp từ 3 nguồn:
+$$\text{Final Score} = 0.40 \times S_{\text{LSTM}} + 0.35 \times S_{\text{Graph}} + 0.25 \times S_{\text{RAG}}$$
+Điểm số của từng nguồn thành phần sẽ được chuẩn hóa về khoảng `[0.0, 1.0]` trước khi nhân trọng số.
 
-**Q2: Dual Embedding là gì? Tại sao cần?**
-→ Mỗi timestep nhận 2 embeddings: product_emb (32d) + action_emb (8d) = 40d. Giúp model phân biệt view SP A (quan tâm nhẹ) vs purchase SP A (quan tâm mạnh).
+### Q5: Khi khách hàng thực hiện mua (Purchase) một sản phẩm, gợi ý của họ thay đổi thế nào?
+*   **Tức thì:** ID sản phẩm đó được thêm vào danh sách loại trừ (`exclude_ids`) và không bao giờ xuất hiện lại trong các gợi ý tiếp theo của người dùng này để tránh lãng phí không gian hiển thị.
+*   **Sau khi huấn luyện lại:** Neo4j sẽ tạo liên kết `PURCHASED` với trọng số cao nhất (5), đồng thời cập nhật liên kết tương đồng đồng mua sắm `SIMILAR` giữa sản phẩm này và các sản phẩm khác trong đơn hàng của họ.
 
-**Q3: Neo4j trọng số behavior edges bao nhiêu?**
-→ view=1, add_to_cart=3, purchase=5. Purchase cao nhất vì intent mua mạnh nhất.
+### Q6: Xử lý vấn đề người dùng mới chưa có lịch sử hành vi (Cold Start)?
+Khi người dùng mới truy cập, Hybrid Engine của LSTM và Graph sẽ trả về kết quả rỗng do không có chuỗi hành vi. Hệ thống tự động chuyển sang luồng **Fallback**:
+1.  Gợi ý sản phẩm dựa trên sở thích danh mục lọc từ một vài lượt xem đầu tiên (nếu có).
+2.  Gợi ý các sản phẩm thường mua kèm nhau của cộng đồng khách hàng.
+3.  Lấy danh sách các sản phẩm đang phổ biến nhất hệ thống (Trending) hoặc các sản phẩm ngẫu nhiên để lấp đầy hàng gợi ý.
 
-**Q4: Hybrid Recommendation công thức?**
-→ `final_score = 0.4×LSTM + 0.35×Graph + 0.25×RAG`. Normalize mỗi nguồn về [0,1] trước khi combine.
+### Q7: Các liên kết tương đồng `SIMILAR` giữa các sản phẩm trong Neo4j được tạo dựng bằng cách nào?
+Được xây dựng tự động thông qua hai phương pháp:
+*   **Theo danh mục (Same Category):** Nếu hai sản phẩm cùng thuộc một danh mục, hệ thống tạo liên kết `SIMILAR` với điểm số cơ sở là **1.0**.
+*   **Đồng mua sắm (Co-purchase):** Nếu có nhiều khách hàng mua chung cả 2 sản phẩm A và B trong các đơn hàng khác nhau, Neo4j sẽ tạo/cộng thêm điểm vào liên kết `SIMILAR` giữa A và B với công thức: $\text{score} = \text{số người mua chung} \times 0.5$.
 
-**Q5: Khi user purchase 1 SP thì recommend thay đổi gì?**
-→ SP bị exclude khỏi kết quả (không gợi ý lại). Neo4j thêm PURCHASED edge (weight=5). Co-purchase pattern tạo SIMILAR edges mới. Chatbot giảm boost ×0.3.
+### Q8: Cơ chế Dừng huấn luyện sớm (Early Stopping) dựa trên chỉ số nào?
+Quá trình dừng sớm dựa trên chỉ số **HitRate@5** tính toán trên tập dữ liệu Validation. Số lượng epoch kiên nhẫn giới hạn là **7** (`patience = 7`). Nếu sau 7 epochs liên tiếp HitRate@5 không cải thiện, tiến trình huấn luyện mô hình đó sẽ dừng lại nhằm tránh hiện tượng quá khớp (Overfitting).
 
-**Q6: Cold start user mới xử lý thế nào?**
-→ Hybrid trả về rỗng → Fallback: profile-based (nếu có view) → Collaborative filtering → Popular/random products.
+### Q9: Mô hình Transformer Encoder trong hệ thống có gì khác biệt so với LSTM/GRU?
+*   **Độ rộng Embedding:** Nhúng sản phẩm rộng hơn (64 chiều so với 32 chiều ở LSTM/GRU) để tăng khả năng học thuộc lòng.
+*   **Cơ chế chống quá khớp:** Tăng Dropout lên **0.4** (LSTM/GRU là 0.3).
+*   **Thông tin vị trí:** Sử dụng lớp nhúng vị trí có thể học được (`pos_embedding` kích thước 10) thay vì hàm hình sin cố định.
+*   **Kiến trúc Attention:** Sử dụng 2 đầu chú ý (Attention Heads), cho phép mô hình tập trung vào nhiều sản phẩm khác nhau trong chuỗi cùng một lúc.
 
-**Q7: SIMILAR edges trong Neo4j xây bằng cách nào?**
-→ 2 cách: (1) Same category → score=1.0; (2) Co-purchase (users cùng mua 2 SP) → score = co_buyers × 0.5.
+### Q10: Sự khác biệt giữa hàm gợi ý `hybrid_recommend()` và `hybrid_similar()`?
+*   `hybrid_recommend()`: Gợi ý cá nhân hóa cho người dùng cụ thể trên trang chủ. Kết hợp cả **3 nguồn** (LSTM + Graph + RAG) theo tỷ lệ **0.40 / 0.35 / 0.25**. Yêu cầu đầu vào là ID khách hàng và chuỗi hành vi tương tác gần nhất của họ.
+*   `hybrid_similar()`: Gợi ý sản phẩm tương tự khi khách hàng đang xem trang chi tiết của một sản phẩm. Chỉ kết hợp **2 nguồn** là Graph và RAG theo tỷ lệ **0.60 / 0.40**, không đòi hỏi chuỗi hành vi cá nhân của người dùng.
 
-**Q8: Early stopping dựa vào metric nào?**
-→ HitRate@5 trên validation set. Patience=7 epochs. Tie-break bằng val_loss thấp hơn.
+### Q11: Các sản phẩm đầu ra (Artifacts) sau khi hoàn thành huấn luyện gồm những gì?
+Sau khi huấn luyện thành công, hệ thống lưu trữ các tệp tin tại thư mục `recommender-service/ai_models/`:
+*   `lstm_recommender.pth`: Trọng số của mô hình chiến thắng (Best Model).
+*   `lstm_metadata.json`: Bản đồ ánh xạ sản phẩm, cấu hình huấn luyện và kết quả benchmark của cả 3 mô hình.
+*   Thư mục con `reports/` chứa **10 biểu đồ trực quan hóa**: Phân phối hành vi, phân phối chiều dài chuỗi, phân phối sản phẩm mục tiêu, đường cong huấn luyện Loss/Acc của từng mô hình, so sánh Top-K metrics và ma trận nhầm lẫn (Confusion Matrix) của mô hình tốt nhất.
 
-**Q9: Transformer khác gì LSTM/GRU trong hệ thống?**
-→ embedding_dim=64 (vs 32), dropout=0.4 (vs 0.3), 1 encoder layer, learnable positional encoding, nhead=2. Dễ overfit dataset nhỏ nhưng capture global patterns tốt.
+### Q12: Cơ chế tăng cường cá nhân hóa (Personalization Boost) hoạt động thế nào?
+Hệ thống phân tích lịch sử xem và mua của khách hàng để tạo ra một hồ sơ sở thích (`user_profile`) chứa số điểm tích lũy của các thẻ đặc trưng (như danh mục hay phân khúc sản phẩm).
+*   Khi có danh sách kết quả thô từ Hybrid Engine, hệ thống tính toán điểm Boost cho từng sản phẩm: $\text{Boost Score} = \text{Tổng điểm các thẻ trùng khớp với hồ sơ} \times 0.2$. Điểm Boost này được cộng trực tiếp vào điểm Hybrid gốc để nâng cao vị trí hiển thị của các sản phẩm đúng "gu" người dùng.
 
-**Q10: `hybrid_similar()` khác `hybrid_recommend()` thế nào?**
-→ `hybrid_similar`: tìm SP tương tự 1 SP cụ thể, dùng Graph + RAG (0.6/0.4), không cần user sequence. `hybrid_recommend`: gợi ý cho user, dùng cả 3 nguồn (0.4/0.35/0.25).
+### Q13: Tại sao hệ thống lại chọn huấn luyện song song 3 mô hình (LSTM, GRU, Transformer)?
+*   **LSTM (Long Short-Term Memory):** Là mô hình nền tảng cực kỳ mạnh mẽ cho dữ liệu dạng chuỗi nhờ cơ chế các cổng kiểm soát (quên, vào, ra). LSTM học rất tốt các phụ thuộc thời gian dài hạn, ghi nhớ hành trình tương tác từ đầu đến cuối của khách hàng để đoán ý định tiếp theo.
+*   **GRU (Gated Recurrent Unit):** Là biến thể rút gọn của LSTM, lược bỏ cell state giúp giảm số lượng tham số cần học. Nhờ đó, GRU huấn luyện nhanh hơn, hội tụ tốt trên các tập dữ liệu nhỏ hoặc thưa thớt (sparse), giảm thiểu tối đa rủi ro Overfitting.
+*   **Transformer Encoder:** Tận dụng cơ chế tự chú ý (Self-Attention) để liên kết trực tiếp tất cả sản phẩm trong chuỗi mà không phụ thuộc tuần tự bước đi. Điều này giúp Transformer cực kỳ nhạy bén trong việc bắt được các pha bẻ hướng sở thích đột ngột của khách hàng. Việc train song song giúp hệ thống luôn chọn được mô hình phù hợp nhất với phân phối dữ liệu tại mỗi thời điểm cập nhật.
 
-**Q11: Training artifacts gồm những gì?**
-→ `lstm_recommender.pth` (weights), `lstm_metadata.json` (mapping + benchmark), `reports/` (10 biểu đồ: training curves, confusion matrix, topk comparison, dataset distribution).
+### Q14: Tập dữ liệu (dataset) huấn luyện có bao nhiêu dòng?
+*   **Đặc tính động:** Quy mô tập dữ liệu không cố định mà thay đổi linh hoạt theo số lượng khách hàng thực tế và cấu hình tham số khi chạy sinh dữ liệu mẫu.
+*   **Tính toán quy mô mặc định:** Với cấu hình mặc định (50 người dùng giả lập và tối đa 80 hành động cho mỗi người dùng), hệ thống sinh ra khoảng **3,000 đến 4,000 dòng hành vi** tương tác lưu trữ trong cơ sở dữ liệu.
+*   **Cơ cấu dữ liệu:** Bảng `UserBehavior` sẽ chứa toàn bộ số dòng hành vi này. Trong đó hành vi `view` chiếm tỷ lệ lớn nhất (khoảng 50-60%), tiếp theo là các hành vi `click` (20%), `add_to_cart` (10-15%), và `purchase` (5-10%).
+*   **Khả năng mở rộng:** Khi hệ thống vận hành thực tế hoặc khi chạy lệnh sinh dữ liệu với quy mô lớn hơn (ví dụ: `--num-users 500 --actions-per-user 100`), số lượng dòng dữ liệu huấn luyện có thể dễ dàng đạt ngưỡng **40,000 đến 50,000 dòng**.
 
-**Q12: Personalization boost trong views.py hoạt động thế nào?**
-→ Build user_profile từ domain/category đã view+purchase. Boost SP cùng domain/category: `ai_score + boost × 0.2`. Giữ AI ranking signal, tăng nhẹ SP phù hợp sở thích user.
+### Q15: Quy trình sinh dữ liệu hành vi mẫu (Seed Behavior Data) chi tiết ra sao?
+Quy trình sinh dữ liệu mẫu giả lập hành vi thực tế thông qua các bước logic chặt chẽ:
+1.  **Lấy thông tin nền tảng:** Hệ thống truy vấn API của `customer-service` để lấy ID khách hàng thực tế và `product-service` để lấy thông tin sản phẩm cùng danh mục. Nếu hai dịch vụ này ngoại tuyến, hệ thống tự động sử dụng danh mục sản phẩm tĩnh gồm 30 cuốn sách/thiết bị mẫu và sinh 50 ID khách hàng giả lập.
+2.  **Thiết lập sở thích (Preferences):** Với mỗi người dùng, hệ thống chọn ngẫu nhiên ra từ 1 đến 3 danh mục ưa thích để làm "gu mua sắm". Khi sinh chuỗi tương tác, hệ thống sẽ ưu tiên chọn các sản phẩm nằm trong danh mục ưa thích này với **xác suất 75%**, còn 25% cơ hội sẽ chọn sản phẩm ngẫu nhiên ngoài danh mục ưa thích để tạo độ nhiễu thực tế.
+3.  **Mô phỏng phễu hành vi (Session Funnel):** Tạo ra từ 3 đến 8 phiên truy cập độc lập cho mỗi user. Trong mỗi phiên, độ dài chuỗi hành động ngẫu nhiên từ 4 đến 15 bước được điều phối theo mô hình phễu chuyển đổi:
+    *   Bắt đầu bằng `view`.
+    *   Từ `view`, có 45% cơ hội chuyển sang `click` sản phẩm, 55% tiếp tục `view` sản phẩm khác.
+    *   Từ `click`, có 35% cơ hội sẽ `add_to_cart` sản phẩm đó, 65% quay lại `view` sản phẩm khác.
+    *   Từ `add_to_cart`, có 50% cơ hội sẽ thực hiện mua hàng (`purchase`), 50% quay lại `view` sản phẩm khác.
+    *   Từ `purchase`, hành động tiếp theo bắt buộc phải là `view` sản phẩm khác (mở ra chu trình mua sắm mới).
+4.  **Tạo tương tác lặp lại (Re-engagement):** Sau chuỗi phiên duyệt chính, hệ thống tự động chèn thêm từ 1 đến 3 hành động `view` ngẫu nhiên hướng vào các sản phẩm người dùng đã tương tác gần nhất trong chuỗi để mô phỏng hành vi xem lại đồ cũ trước khi rời trang.
+5.  **Ghi nhận dữ liệu:** Toàn bộ chuỗi hành vi được lưu đồng thời vào bảng `UserBehavior` và phân phối tương ứng sang các bảng `ViewEvent`, `PurchaseEvent` trong cơ sở dữ liệu.
+
+### Q16: Lệnh cụ thể nào được dùng để sinh dữ liệu hành vi và thực hiện huấn luyện?
+Hệ thống sử dụng một Django management command tích hợp để kiểm soát toàn bộ quy trình:
+*   **Huấn luyện toàn bộ (Mặc định tự động sinh dữ liệu mẫu trước, huấn luyện AI sau):**
+    ```bash
+    python manage.py train_ai
+    ```
+*   **Chỉ sinh dữ liệu hành vi mẫu (Bỏ qua bước huấn luyện mô hình):**
+    ```bash
+    python manage.py train_ai --seed-only
+    ```
+*   **Chỉ thực hiện huấn luyện AI (Giữ nguyên dữ liệu cũ trong cơ sở dữ liệu, không sinh thêm dữ liệu mới):**
+    ```bash
+    python manage.py train_ai --train-only
+    ```
+*   **Xóa sạch các bản ghi hành vi cũ trước khi sinh dữ liệu mới để tránh trùng lặp:**
+    ```bash
+    python manage.py train_ai --clear-behaviors
+    ```
+*   **Cấu hình chi tiết số lượng người dùng giả lập, số lượng hành vi tối đa và số vòng lặp huấn luyện (Epochs):**
+    ```bash
+    python manage.py train_ai --num-users 150 --actions-per-user 100 --epochs 40
+    ```

@@ -1,7 +1,4 @@
-"""
-Base Kafka consumer — dùng kafka-python để consume messages từ Kafka topics.
-Mỗi service sẽ kế thừa class này và override handle_event().
-"""
+"""Base Kafka consumer implementation using kafka-python."""
 import json
 import logging
 import signal
@@ -13,22 +10,7 @@ logger = logging.getLogger('kafka_consumer')
 
 
 class BaseKafkaConsumer:
-    """
-    Base consumer class cho các Django service.
-    Subscribe vào 1 hoặc nhiều Kafka topics và xử lý messages.
-
-    Cách dùng:
-        class OrderEventConsumer(BaseKafkaConsumer):
-            def handle_event(self, event_type, event_id, payload, headers):
-                if event_type == EventTypes.PAYMENT_PROCESSED:
-                    ...
-
-        consumer = OrderEventConsumer(
-            topics=['payment.events', 'shipping.events'],
-            group_id='order-service-group',
-        )
-        consumer.start()
-    """
+    """Base consumer class for Django microservices to handle Kafka topics."""
 
     def __init__(self, topics, group_id, bootstrap_servers=None):
         self.topics = topics if isinstance(topics, list) else [topics]
@@ -40,15 +22,7 @@ class BaseKafkaConsumer:
         self._consumer = None
 
     def handle_event(self, event_type, event_id, payload, headers):
-        """
-        Override trong subclass để xử lý event.
-
-        Args:
-            event_type: str — loại event (e.g. 'ORDER_CREATED')
-            event_id: str — UUID unique của event
-            payload: dict — nội dung event
-            headers: dict — Kafka headers
-        """
+        """Override in subclass to handle specific event types."""
         raise NotImplementedError("Subclass must implement handle_event()")
 
     def start(self):
@@ -109,14 +83,13 @@ class BaseKafkaConsumer:
     def _process_message(self, message):
         """Parse Debezium outbox event and dispatch to handle_event()."""
         try:
-            # Parse headers (Debezium gửi eventType, id trong headers)
+            # Parse headers (Debezium sends eventType and id in headers)
             headers = {}
             if message.headers:
                 for key, value in message.headers:
                     headers[key] = value.decode('utf-8') if isinstance(value, bytes) else str(value)
 
-            # Event data có thể ở message.value trực tiếp
-            # hoặc trong message.value['payload'] (tùy Debezium config)
+            # Extract event payload directly or from message.value
             raw_value = message.value or {}
 
             event_type = headers.get('eventType') or raw_value.get('event_type', '')

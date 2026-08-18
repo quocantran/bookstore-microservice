@@ -1,8 +1,4 @@
-"""
-ProcessedEvent model — idempotency tracking.
-Đảm bảo mỗi Kafka event chỉ được xử lý đúng 1 lần.
-Tương đương libs/common/src/entities/processed-event.entity.ts trong mid-project.
-"""
+"""ProcessedEvent model for idempotency tracking."""
 import uuid
 from django.db import models
 

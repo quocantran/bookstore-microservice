@@ -1,12 +1,4 @@
-"""
-RAG Pipeline Core — Phiên bản rút gọn cho báo cáo.
-File gốc: recommender-service/app/ai/rag_service.py (~891 dòng)
-
-Pipeline:  User Query → Intent Classification → Retrieval (FAISS) → Generation (Gemini LLM)
-Vector DB: FAISS + sentence-transformer (paraphrase-multilingual-MiniLM-L12-v2)
-LLM:       Google Gemini 2.0 Flash
-Fallback:  TF-IDF cosine similarity → Dynamic response templates
-"""
+"""RAG Pipeline Core implementing retrieval augmented generation with FAISS and Gemini LLM."""
 import os, json, re, random, unicodedata, threading, logging
 import numpy as np, requests
 from pathlib import Path
@@ -26,7 +18,7 @@ GEMINI_MODEL = os.environ.get('GEMINI_MODEL', 'gemini-2.5-flash-lite')
 MIN_SEMANTIC_SCORE = float(os.environ.get('RAG_MIN_SCORE', '0.15'))
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# BƯỚC 1: INTENT CLASSIFICATION (Rule-based keyword matching)
+# Step 1: Intent Classification (Rule-based keyword matching)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 # Mapping intent → danh sách từ khóa tiếng Việt + tiếng Anh
@@ -49,7 +41,7 @@ INTENT_CATEGORY_MAP = {
 
 
 def _normalize_text(text):
-    """Chuẩn hóa: lowercase → bỏ dấu tiếng Việt → bỏ ký tự đặc biệt."""
+    """Normalize text: lowercase, remove accents, and strip special characters."""
     text = str(text or '').strip().lower()
     text = ''.join(ch for ch in unicodedata.normalize('NFD', text)
                    if unicodedata.category(ch) != 'Mn')
@@ -57,7 +49,7 @@ def _normalize_text(text):
 
 
 def detect_intent(query):
-    """Phân loại intent dựa trên keyword matching sau khi normalize."""
+    """Classify intent based on normalized keyword matching."""
     q = _normalize_text(query)
     for intent, keywords in CONVERSATION_INTENTS.items():
         for kw in keywords:
@@ -67,7 +59,7 @@ def detect_intent(query):
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# BƯỚC 2: VECTOR DATABASE — FAISS Index + Embedding
+# Step 2: Vector Database - FAISS Index + Embedding
 # ═══════════════════════════════════════════════════════════════════════════════
 
 class RAGService:
@@ -97,7 +89,7 @@ class RAGService:
             text_parts = [p.get('name', ''), p.get('description', '')]
             if p.get('domain'):      text_parts.append(f"Domain: {p['domain']}")
             if p.get('category_name'): text_parts.append(f"Category: {p['category_name']}")
-            # Thêm domain-specific: author (book), brand (electronics), material (fashion)
+            # Add domain-specific attributes: author, brand, material
             for detail_key in ['book_detail', 'electronics_detail', 'fashion_detail']:
                 detail = p.get(detail_key) or {}
                 for k, v in detail.items():
@@ -112,18 +104,18 @@ class RAGService:
                 'domain': p.get('domain', ''), 'text': text,
             })
 
-        # Encode toàn bộ text → vector (normalized cho cosine similarity)
+        # Encode texts to normalized vectors for cosine similarity
         embeddings = model.encode(texts, normalize_embeddings=True)
         embeddings = np.array(embeddings, dtype='float32')
 
-        # Tạo FAISS IndexFlatIP (Inner Product = Cosine Similarity khi vectors normalized)
+        # Create FAISS IndexFlatIP for cosine similarity search
         dim = embeddings.shape[1]  # 384
         self._index = faiss.IndexFlatIP(dim)
         self._index.add(embeddings)
         self._products_meta = meta
         self._model = model
 
-        # Lưu artifacts ra disk
+        # Save artifacts to disk
         INDEX_DIR.mkdir(parents=True, exist_ok=True)
         faiss.write_index(self._index, str(FAISS_INDEX_PATH))
         with open(PRODUCT_META_PATH, 'w', encoding='utf-8') as f:
@@ -131,9 +123,9 @@ class RAGService:
 
         return {'success': True, 'num_products': len(products), 'embedding_dim': dim}
 
-    # ─── Lazy Load (tải index từ disk khi có request đầu tiên) ────────────────
+    # ─── Lazy Load index from disk on first request ────────────────
     def _ensure_loaded(self):
-        """Thread-safe lazy loading: chỉ tải FAISS + model khi có request đầu tiên."""
+        """Thread-safe lazy loading of FAISS index and model."""
         if self._loaded: return True
         with self._load_lock:
             if self._loaded: return True
@@ -146,7 +138,7 @@ class RAGService:
             return True
 
     # ═════════════════════════════════════════════════════════════════════════
-    # BƯỚC 3: RETRIEVAL — Semantic search + Category filter + Price filter
+    # Step 3: Retrieval - Semantic search + Category filter + Price filter
     # ═════════════════════════════════════════════════════════════════════════
     def search(self, query, top_k=5):
         """
@@ -155,13 +147,13 @@ class RAGService:
         """
         self._ensure_loaded()
 
-        # 3a. Detect category intent (e.g. "laptop" → chỉ lọc laptops)
+        # 3a. Detect category intent
         intent_categories = self._detect_intent_categories(query)
 
-        # 3b. Parse price constraints (e.g. "dưới 20 triệu" → max=20000000)
+        # 3b. Parse price constraints
         price_constraints = self._extract_price_constraints(query)
 
-        # 3c. Expand query với category aliases để cải thiện embedding search
+        # 3c. Expand query with category aliases
         expanded_query = query
         if intent_categories:
             expansions = []
@@ -191,7 +183,7 @@ class RAGService:
         return results
 
     # ═════════════════════════════════════════════════════════════════════════
-    # BƯỚC 4: GENERATION — Gemini LLM + Fallback templates
+    # Step 4: Generation - Gemini LLM + Fallback templates
     # ═════════════════════════════════════════════════════════════════════════
     def generate_response(self, query, search_results, chat_history=None, intent=None):
         """
@@ -201,11 +193,11 @@ class RAGService:
         if intent is None:
             intent = detect_intent(query)
 
-        # 4a. Greeting → trả lời ngay, không cần retrieval
+        # 4a. Handle greeting intent
         if intent == 'greeting':
             return random.choice(['Xin chào! 👋 Tôi là trợ lý AI.', 'Chào bạn! 😊'])
 
-        # 4b. Product detail / Price → Fuzzy match tên + gọi Product API
+        # 4b. Handle product detail and price queries
         matched_product = self._find_product_by_name(query)
         if intent == 'product_detail' and matched_product:
             detail = self._fetch_product_detail(matched_product['id'])
@@ -213,7 +205,7 @@ class RAGService:
         if intent == 'price_query' and matched_product:
             return f"**{matched_product['name']}** có giá **{matched_product['price']:,}đ**."
 
-        # 4c. Build context từ search results
+        # 4c. Build context from search results
         context_lines = []
         for meta, score in search_results:
             context_lines.append(
@@ -221,7 +213,7 @@ class RAGService:
             )
         context_text = '\n'.join(context_lines) or 'Không tìm thấy sản phẩm phù hợp.'
 
-        # 4d. Chọn system prompt theo intent
+        # 4d. Select system prompt based on intent
         system_prompts = {
             'recommendation': "Bạn là trợ lý AI cửa hàng. Gợi ý sản phẩm phù hợp. Tiếng Việt.",
             'compare':        "Bạn là trợ lý AI. So sánh khách quan, nêu ưu/nhược. Tiếng Việt.",
@@ -230,7 +222,7 @@ class RAGService:
         system_prompt = system_prompts.get(intent, system_prompts['general'])
         user_prompt = f"Sản phẩm liên quan:\n{context_text}\n\nCâu hỏi: {query}"
 
-        # 4e. Gọi Gemini LLM (nếu có API key)
+        # 4e. Call Gemini LLM generation
         if GEMINI_API_KEY:
             try:
                 return self._generate_with_gemini(system_prompt, user_prompt, chat_history)
@@ -242,14 +234,14 @@ class RAGService:
 
     # ─── Gemini LLM call ─────────────────────────────────────────────────────
     def _generate_with_gemini(self, system_prompt, user_prompt, chat_history=None):
-        """Gọi Google Gemini 2.0 Flash với conversation history (tối đa 6 tin nhắn)."""
+        """Call Google Gemini LLM with conversation history."""
         from google import genai
         client = genai.Client(api_key=GEMINI_API_KEY)
 
-        # Build conversation contents từ chat history
+        # Build conversation contents from chat history
         contents = []
         if chat_history:
-            for msg in chat_history[-6:]:  # Giới hạn 6 tin nhắn gần nhất
+            for msg in chat_history[-6:]:  # Limit to 6 recent messages
                 role = 'user' if msg['role'] == 'user' else 'model'
                 contents.append(genai.types.Content(
                     role=role, parts=[genai.types.Part(text=msg['content'])]
@@ -270,7 +262,7 @@ class RAGService:
 
     # ─── Fallback templates (khi Gemini unavailable) ──────────────────────────
     def _fallback_response(self, query, search_results, intent='general'):
-        """Dynamic response templates — nhiều biến thể để tránh lặp."""
+        """Dynamic response templates fallback."""
         if not search_results:
             return f'Xin lỗi, tôi không tìm thấy sản phẩm phù hợp với "{query}". 🔍'
 
@@ -282,13 +274,13 @@ class RAGService:
 
     # ─── Helper methods ──────────────────────────────────────────────────────
     def _detect_intent_categories(self, query):
-        """Nhận diện category từ query (e.g. 'laptop gaming' → {'laptops'})."""
+        """Detect category intent from user query."""
         q = _normalize_text(query)
         return {cat for cat, aliases in INTENT_CATEGORY_MAP.items()
                 if any(_normalize_text(a) in q for a in aliases)}
 
     def _extract_price_constraints(self, query):
-        """Parse giá từ query (e.g. 'dưới 20 triệu' → {'max': 20000000})."""
+        """Extract price constraints from user query."""
         q = _normalize_text(query)
         constraints = {'min': None, 'max': None}
         m = re.search(r'(?:duoi|under|<)\s*(\d[\d.,]*)\s*(trieu|k|million)?', q)
@@ -301,7 +293,7 @@ class RAGService:
 
     @staticmethod
     def _matches_price(meta, constraints):
-        """Kiểm tra sản phẩm có nằm trong khoảng giá yêu cầu không."""
+        """Verify if product price matches constraints."""
         if not constraints: return True
         price = meta.get('price', 0) or 0
         if constraints.get('min') and price < constraints['min']: return False
@@ -309,13 +301,13 @@ class RAGService:
         return True
 
     def _meta_matches_category(self, meta, category):
-        """Kiểm tra sản phẩm có thuộc category intent không."""
+        """Verify if product matches category intent."""
         cat_name = _normalize_text(meta.get('category_name', ''))
         domain = _normalize_text(meta.get('domain', ''))
         return category in cat_name or category in domain
 
     def _find_product_by_name(self, query):
-        """Fuzzy match tên sản phẩm: exact substring → partial word matching."""
+        """Fuzzy match product name against query."""
         q = _normalize_text(query)
         best, best_score = None, 0
         for meta in self._products_meta:
@@ -330,7 +322,7 @@ class RAGService:
         return best
 
     def _fetch_product_detail(self, product_id):
-        """Gọi Product Service API lấy thông tin chi tiết."""
+        """Fetch product details from Product Service API."""
         try:
             from django.conf import settings
             resp = requests.get(f"{settings.PRODUCT_SERVICE_URL}/api/products/{product_id}/", timeout=3)
@@ -339,7 +331,7 @@ class RAGService:
             return None
 
     def _build_detail_response(self, product, query, chat_history=None):
-        """Sinh phản hồi chi tiết sản phẩm (LLM hoặc template)."""
+        """Generate detailed product response."""
         if GEMINI_API_KEY:
             try:
                 detail_text = json.dumps(product, ensure_ascii=False, default=str)
@@ -355,6 +347,6 @@ class RAGService:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-# SINGLETON — Toàn bộ service dùng chung 1 instance
+# Singleton instance for RAG service
 # ═══════════════════════════════════════════════════════════════════════════════
 rag_service = RAGService()

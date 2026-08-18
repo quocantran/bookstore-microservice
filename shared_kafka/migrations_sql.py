@@ -1,7 +1,4 @@
-"""
-SQL migration script để tạo bảng outbox và processed_events.
-Dùng cho các service Django — chạy qua management command hoặc raw SQL.
-"""
+"""SQL migration script to create outbox and processed_events tables."""
 
 OUTBOX_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS outbox (
@@ -42,7 +39,7 @@ END $$;
 
 
 def create_outbox_tables(using='default'):
-    """Tạo bảng outbox + processed_events bằng raw SQL."""
+    """Create outbox and processed_events tables using raw SQL."""
     from django.db import connections
 
     conn = connections[using]

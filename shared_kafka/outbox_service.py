@@ -1,7 +1,4 @@
-"""
-Outbox service — helper để ghi event vào outbox table trong cùng transaction.
-Tương đương libs/common/src/outbox/outbox.service.ts trong mid-project.
-"""
+"""Outbox service helper for recording events within a database transaction."""
 import uuid
 import json
 from datetime import datetime, timezone
@@ -23,14 +20,13 @@ def create_outbox_event(aggregate_type, aggregate_id, event_type, payload, using
     event_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).isoformat()
 
-    # Thêm metadata vào payload
+    # Add metadata to payload
     enriched_payload = {
         **payload,
         'timestamp': now,
     }
 
-    # Dùng raw SQL để tránh phụ thuộc vào Django model registry
-    # (vì shared_kafka không phải Django app chính thức)
+    # Use raw SQL to avoid dependency on Django model registry
     with connection.cursor() as cursor:
         cursor.execute(
             """

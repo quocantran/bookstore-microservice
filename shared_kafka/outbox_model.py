@@ -1,18 +1,10 @@
-"""
-OutboxEvent model — ghi event cùng transaction với business data.
-Debezium CDC sẽ capture INSERT vào bảng này và publish lên Kafka.
-Tương đương libs/common/src/entities/outbox.entity.ts trong mid-project.
-"""
+"""OutboxEvent model for Transactional Outbox Pattern with Debezium CDC."""
 import uuid
 from django.db import models
 
 
 class OutboxEvent(models.Model):
-    """
-    Outbox table for CDC.
-    Mỗi service cần include model này vào INSTALLED_APPS
-    và chạy migration để tạo bảng 'outbox' trong DB riêng của service đó.
-    """
+    """Outbox table for CDC event routing across microservices."""
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     aggregate_type = models.CharField(max_length=255, db_index=True)
     aggregate_id = models.CharField(max_length=50, db_index=True)
@@ -23,7 +15,7 @@ class OutboxEvent(models.Model):
 
     class Meta:
         db_table = 'outbox'
-        # Cho phép mỗi service tạo bảng outbox riêng trong DB riêng
+        # Allow each service to manage its own outbox table
         app_label = 'shared_kafka'
         indexes = [
             models.Index(fields=['aggregate_type', 'aggregate_id']),

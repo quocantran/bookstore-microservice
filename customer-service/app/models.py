@@ -19,7 +19,7 @@ class Customer(models.Model):
 
 class Address(models.Model):
     customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='addresses')
-    label = models.CharField(max_length=100, blank=True, default='')  # e.g. "Nhà", "Công ty"
+    label = models.CharField(max_length=100, blank=True, default='')  # e.g. "Home", "Work"
     recipient_name = models.CharField(max_length=255)
     phone = models.CharField(max_length=20)
     address_line = models.TextField()

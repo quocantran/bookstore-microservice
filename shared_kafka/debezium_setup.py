@@ -1,10 +1,4 @@
-"""
-Debezium connector setup — auto-register PostgreSQL CDC connector.
-Tương đương libs/common/src/outbox/debezium-connector.service.ts trong mid-project.
-
-Dùng Debezium PostgreSQL connector thay vì MySQL connector.
-PostgreSQL cần bật wal_level=logical.
-"""
+"""Debezium connector setup for auto-registering PostgreSQL CDC connectors."""
 import json
 import logging
 import os
@@ -23,12 +17,9 @@ def get_debezium_url():
 
 
 def build_connector_config():
-    """
-    Build Debezium PostgreSQL connector config.
-    Sử dụng outbox EventRouter transform giống mid-project.
-    """
+    """Build Debezium PostgreSQL connector configuration with outbox EventRouter."""
     return {
-        # PostgreSQL connector (thay vì MySQL như mid-project)
+        # PostgreSQL connector configuration
         'connector.class': 'io.debezium.connector.postgresql.PostgresConnector',
         'tasks.max': '1',
 
@@ -58,7 +49,7 @@ def build_connector_config():
         'schema.history.internal.kafka.topic':
             '_schema_history_ecommerce',
 
-        # Outbox EventRouter transform (giống mid-project)
+        # Outbox EventRouter transform configuration
         'transforms': 'outbox',
         'transforms.outbox.type': 'io.debezium.transforms.outbox.EventRouter',
         'transforms.outbox.table.expand.json.payload': 'true',
@@ -103,7 +94,7 @@ CONNECTORS = {
         'db_name': os.environ.get('SHIP_DB_NAME', 'bookstore_ship'),
         'slot_suffix': 'shipping',
     },
-    # product-service dùng MySQL → chỉ consume events, không produce CDC
+    # product-service uses MySQL: consumes events, no CDC production
 }
 
 

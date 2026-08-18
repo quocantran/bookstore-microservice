@@ -1,8 +1,8 @@
 # ============================================================
 #  docker-compose.kafka.yml
-#  Chạy riêng Kafka + Debezium + Kafka UI cho chế độ LOCAL
+#  Run Kafka + Debezium + Kafka UI for local environment
 #  Usage: docker compose -f docker-compose.kafka.yml up -d
-#  Django services chạy trên host bằng python run_all.py
+#  Django services run on host via python run_all.py
 # ============================================================
 
 services:
@@ -83,7 +83,7 @@ services:
         condition: service_healthy
     networks:
       - kafka-net
-    # Cho phép Debezium kết nối đến PostgreSQL trên host machine
+    # Allow Debezium to connect to PostgreSQL on host machine
     extra_hosts:
       - 'host.docker.internal:host-gateway'
 

@@ -22,7 +22,7 @@ from django.utils import timezone
 from .models import Payment
 from .serializers import PaymentSerializer, CreatePaymentSerializer
 
-# Thêm shared_kafka vào path (project root)
+# Add shared_kafka to sys.path
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -90,7 +90,7 @@ class ConfirmPaymentView(APIView):
             payment.save()
 
             # Ghi outbox event PAYMENT_PROCESSED
-            # Order-service sẽ nhận event này và cập nhật order status → PAID
+            # Order service receives event and updates status to PAID
             create_outbox_event(
                 aggregate_type=AggregateTypes.PAYMENT,
                 aggregate_id=str(payment.id),
@@ -130,7 +130,7 @@ class FailPaymentView(APIView):
             payment.save()
 
             # Ghi outbox event PAYMENT_FAILED
-            # Order-service sẽ nhận event này và cập nhật order status → CANCELLED
+            # Order service receives event and updates status to CANCELLED
             create_outbox_event(
                 aggregate_type=AggregateTypes.PAYMENT,
                 aggregate_id=str(payment.id),

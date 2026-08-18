@@ -39,7 +39,7 @@ class EventTypes:
 
 
 # ── Kafka Topics ─────────────────────────────────────────────────────────────
-# Debezium EventRouter sẽ route theo aggregate_type → topic "{aggregate_type}.events"
+# Debezium EventRouter routes by aggregate_type to topic "{aggregate_type}.events"
 class KafkaTopics:
     ORDER_EVENTS = 'order.events'
     PAYMENT_EVENTS = 'payment.events'

@@ -5,7 +5,7 @@ Usage: python manage.py setup_outbox
 import sys
 import os
 
-# Thêm project root vào sys.path để import shared_kafka
+# Add project root to sys.path for shared_kafka import
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', '..'))
 
 from django.core.management.base import BaseCommand

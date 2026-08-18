@@ -11,7 +11,7 @@ export default function Checkout() {
   const [shippingMethods, setShippingMethods] = useState([]);
   const [addresses, setAddresses] = useState([]);
 
-  // 'saved' = chọn từ địa chỉ có sẵn, 'new' = nhập địa chỉ mới
+  // 'saved' = select saved address, 'new' = enter new address
   const [addrMode, setAddrMode] = useState('saved');
   const [selectedAddrId, setSelectedAddrId] = useState('');
 

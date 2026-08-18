@@ -1,7 +1,6 @@
 #!/bin/bash
 # create_pg_databases.sh
-# Tự động tạo các databases PostgreSQL khi container khởi động lần đầu.
-# Được mount vào /docker-entrypoint-initdb.d/ của postgres container.
+# Auto-create PostgreSQL databases on initial container launch.
 
 set -e
 

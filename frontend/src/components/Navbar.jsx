@@ -5,7 +5,7 @@ import { useCart } from '../contexts/CartContext';
 
 export default function Navbar() {
   const { user, role, isAuthenticated, isStaff, logout } = useAuth();
-  const { cartCount } = useCart();   // đọc từ cache, không gọi API
+  const { cartCount } = useCart();   // Read from cache, no API call
   const location = useLocation();
   const navigate = useNavigate();
 

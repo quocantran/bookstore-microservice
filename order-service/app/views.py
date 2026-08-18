@@ -1,14 +1,4 @@
-"""
-order-service views.
-
-Flow (CDC + Outbox Pattern):
-  Create order → write Order + OrderItems + OutboxEvent(ORDER_CREATED) in single TX
-  Debezium CDC captures outbox INSERT → publishes to Kafka 'order.events'
-  Downstream services (pay, ship, product, cart) consume and react asynchronously.
-
-Status transitions (staff): PENDING → APPROVED → SHIPPING → DELIVERED
-After DELIVERED, user confirms/cancels payment via gateway → pay-service.
-"""
+"""Order service views managing order creation, outbox events, and status transitions."""
 import sys
 import os
 import requests
@@ -22,7 +12,7 @@ from rest_framework.response import Response
 from .models import Order, OrderItem
 from .serializers import OrderSerializer, CreateOrderSerializer, UpdateOrderStatusSerializer
 
-# Thêm shared_kafka vào path (project root)
+# Add shared_kafka to sys.path (project root)
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
@@ -72,7 +62,7 @@ class OrderListCreate(APIView):
         data = serializer.validated_data
         customer_id = data['customer_id']
 
-        # ── Step 1: Lấy cart summary (đồng bộ — cần data ngay) ──
+        # Step 1: Fetch cart summary (synchronous HTTP)
         try:
             cart_response = requests.get(
                 f"{settings.CART_SERVICE_URL}/api/carts/{customer_id}/summary/",
@@ -96,7 +86,7 @@ class OrderListCreate(APIView):
                 'message': f'Failed to get cart: {str(e)}'
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        # ── Step 2: Lấy shipping cost (đồng bộ) ──
+        # Step 2: Fetch shipping cost (synchronous HTTP)
         shipping_cost = Decimal('0')
         try:
             ship_methods_resp = requests.get(
@@ -129,7 +119,7 @@ class OrderListCreate(APIView):
                     status='PENDING'
                 )
 
-                # Tạo order items
+                # Create order items
                 items_payload = []
                 for item in cart_data['items']:
                     order_item = OrderItem.objects.create(
@@ -149,8 +139,8 @@ class OrderListCreate(APIView):
                         'subtotal': str(order_item.subtotal),
                     })
 
-                # ── GHI OUTBOX EVENT (cùng transaction) ──
-                # Debezium CDC sẽ capture INSERT này và publish lên Kafka topic 'order.events'
+                # Record outbox event in same transaction
+                # Debezium CDC captures outbox record and publishes to Kafka topic
                 create_outbox_event(
                     aggregate_type=AggregateTypes.ORDER,
                     aggregate_id=str(order.id),
@@ -230,7 +220,7 @@ class OrderDetail(APIView):
                 order.save()
 
                 # Ghi outbox event ORDER_CANCELLED
-                # Product-service sẽ nhận event này qua Kafka và restore stock
+                # Product service consumes event to restore stock
                 items_data = [
                     {'product_id': item.product_id, 'quantity': item.quantity}
                     for item in order.items.all()

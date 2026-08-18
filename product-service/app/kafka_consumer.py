@@ -1,10 +1,4 @@
-"""
-Kafka consumer cho product-service.
-Lắng nghe ORDER_CREATED → decrease stock, ORDER_CANCELLED → increase stock.
-
-Product-service dùng MySQL, nên cần tạo bảng processed_events riêng (không dùng outbox
-vì product-service không sản sinh event CDC — chỉ consume).
-"""
+"""Kafka consumer for product-service managing stock allocation and restoration."""
 import sys
 import os
 import logging
@@ -26,7 +20,7 @@ logger = logging.getLogger('product_consumer')
 
 
 def ensure_processed_events_table():
-    """Tạo bảng processed_events trong MySQL nếu chưa có."""
+    """Create processed_events table in MySQL if it does not exist."""
     with connection.cursor() as cursor:
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS processed_events (
@@ -92,7 +86,7 @@ class ProductKafkaConsumer(BaseKafkaConsumer):
             logger.error(f"Error handling {event_type}: {e}", exc_info=True)
 
     def _handle_order_created(self, payload):
-        """ORDER_CREATED → decrease stock cho từng item."""
+        """ORDER_CREATED -> decrease stock for order items."""
         items = payload.get('items', [])
         order_id = payload.get('order_id')
 

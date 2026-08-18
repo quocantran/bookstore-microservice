@@ -115,7 +115,7 @@ def docker_exec(container, cmd, timeout=60):
 
 
 def ask_user(prompt, default='y'):
-    """Hỏi user Y/n cho mỗi phase."""
+    """Prompt user with Y/n question for each phase."""
     default_hint = "Y/n" if default == 'y' else "y/N"
     try:
         answer = input(f"  {BOLD}→ {prompt} [{default_hint}]: {RESET}").strip().lower()
@@ -148,7 +148,7 @@ def main():
     load_env()
 
     # ── Phase 2: Build & Start all containers ────────────────
-    if ask_user("Build & start Docker containers? (bỏ qua nếu đã chạy rồi)"):
+    if ask_user("Build & start Docker containers? (skip if already running)"): 
         log("PHASE 2", "Building and starting all Docker containers...")
         log("DOCKER", "This may take 5-10 minutes on first run (downloading images + building)...")
 
@@ -181,7 +181,7 @@ def main():
     time.sleep(5)  # Extra buffer for DBs to accept connections
 
     # ── Phase 4: Run migrations inside containers ────────────
-    if ask_user("Run Django migrations? (bỏ qua nếu DB đã migrate rồi)"):
+    if ask_user("Run Django migrations? (skip if already migrated)"): 
         log("PHASE 4", "Running Django migrations inside containers...")
         for svc_name in DJANGO_SERVICES:
             ok, out = docker_exec(svc_name, [
@@ -196,7 +196,7 @@ def main():
         log("PHASE 4", "Skipped migrations", WARN)
 
     # ── Phase 5: Setup outbox tables ─────────────────────────
-    if ask_user("Setup CDC outbox tables? (bỏ qua nếu đã có)"):
+    if ask_user("Setup CDC outbox tables? (skip if already created)"): 
         log("PHASE 5", "Setting up CDC outbox tables...")
         for svc_name in OUTBOX_SERVICES:
             ok, out = docker_exec(svc_name, ["python", "manage.py", "setup_outbox", "--skip-checks"], timeout=30)
