@@ -1,7 +1,7 @@
 """
-run_all.py — One-command setup & run for LOCAL development.
+run_all_local.py — One-command setup & run for LOCAL development.
 Interactive menu lets you skip phases you've already done.
-Usage: python run_all.py
+Usage: python run_all_local.py
 """
 import subprocess, sys, os, signal, threading, time, shutil, socket
 from datetime import datetime
@@ -182,16 +182,10 @@ def phase_docker_infra():
     log("DOCKER", "Starting Docker infrastructure...")
     dc = ["docker", "compose"] if shutil.which("docker") else ["docker-compose"]
     main_f = os.path.join(BASE_DIR, "docker-compose.yml")
-    kafka_f = os.path.join(BASE_DIR, "docker-compose.kafka.yml")
 
-    log("DOCKER", "  Starting PostgreSQL + MySQL...")
-    ok, out = run_quiet(dc + ["-f", main_f, "up", "-d", "postgres", "mysql"], cwd=BASE_DIR, timeout=120)
-    log("DOCKER", f"  DB containers: {f'{OK}OK{R}' if ok else f'{WARN}may already exist{R}'}")
-
-    if os.path.exists(kafka_f):
-        log("DOCKER", "  Starting Kafka + Debezium + Kafka UI...")
-        ok, out = run_quiet(dc + ["-f", kafka_f, "up", "-d"], cwd=BASE_DIR, timeout=120)
-        log("DOCKER", f"  Kafka infra: {f'{OK}OK{R}' if ok else f'{WARN}may already exist{R}'}")
+    log("DOCKER", "  Starting PostgreSQL + MySQL + Neo4j + Kafka + Debezium + Kafka UI...")
+    ok, out = run_quiet(dc + ["-f", main_f, "up", "-d", "postgres", "mysql", "neo4j", "kafka", "kafka-ui", "debezium"], cwd=BASE_DIR, timeout=120)
+    log("DOCKER", f"  Infrastructure containers: {f'{OK}OK{R}' if ok else f'{WARN}may already exist{R}'}")
 
 def phase_wait_dbs():
     log("WAIT", "Waiting for databases...")

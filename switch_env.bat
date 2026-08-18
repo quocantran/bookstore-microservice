@@ -17,7 +17,7 @@ if /i "%1"=="local" (
     copy /Y .env.local .env
     echo [OK] Switched to LOCAL environment
     echo     - Django services: python run_all.py
-    echo     - Kafka infra:     docker compose -f docker-compose.kafka.yml up -d
+    echo     - Infra containers: docker compose up -d postgres mysql neo4j kafka debezium kafka-ui
     echo     - PG:              Docker port 5433
     echo     - Kafka:           localhost:9094
     echo     - Debezium:        localhost:8083

@@ -1,7 +1,7 @@
 """
 seed_data.py - Seed all microservice databases via HTTP API calls.
 Run: python seed_data.py
-Requires all services to be running (python run_all.py)
+Requires all services to be running (python run_all_local.py)
 """
 import requests
 import sys

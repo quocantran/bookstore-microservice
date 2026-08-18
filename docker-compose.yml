@@ -107,20 +107,20 @@ services:
       retries: 10
 
   # ── Kafka UI ───────────────────────────────────────────────────────────────
-  # kafka-ui:
-  #   image: provectuslabs/kafka-ui:latest
-  #   container_name: ecommerce-kafka-ui
-  #   ports:
-  #     - '8099:8080'
-  #   depends_on:
-  #     kafka:
-  #       condition: service_healthy
-  #   environment:
-  #     KAFKA_CLUSTERS_0_NAME: 'ecommerce-bookstore'
-  #     KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'kafka:9092'
-  #     DYNAMIC_CONFIG_ENABLED: 'true'
-  #   networks:
-  #     - bookstore-net
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    container_name: ecommerce-kafka-ui
+    ports:
+      - '8099:8080'
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: 'ecommerce-bookstore'
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: 'kafka:9092'
+      DYNAMIC_CONFIG_ENABLED: 'true'
+    networks:
+      - bookstore-net
 
   # ── Debezium Connect (CDC) ────────────────────────────────────────────────
   debezium:

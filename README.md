@@ -124,7 +124,7 @@ Mở Terminal 1 (PowerShell):
 Get-ChildItem -Directory | ForEach-Object { if(Test-Path "$_\requirements.txt") { cd $_; pip install -r requirements.txt -q; cd .. } }
 
 # Chạy tất cả 11 backend services song song
-python run_all.py
+python run_all_local.py
 ```
 
 **Bước 3 — Seed dữ liệu mẫu**
